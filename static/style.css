@@ -7,6 +7,7 @@
   --type-current_savings: #7ab0ff; --type-cash_isa: #4fd1c5; --type-stocks_isa: #b39dff;
   --type-lifetime_isa: #f28fc0; --type-pension: #ffb86b; --type-stock_plan: #8fd16a;
   --type-other_holding: #e6cc5c; --type-credit_card: #ff8f85;
+  --type-loan: #ff9e6b; --type-mortgage: #d99a7c; --type-property: #86c5ff;
   --space-1: 4px; --space-2: 8px; --space-3: 16px; --space-4: 24px; --radius: 14px;
 }
 :root[data-theme="light"] {
@@ -18,6 +19,7 @@
   --type-current_savings: #1a5bbf; --type-cash_isa: #0f766e; --type-stocks_isa: #5b3cc4;
   --type-lifetime_isa: #a8336f; --type-pension: #a35200; --type-stock_plan: #3d7a1c;
   --type-other_holding: #7a6200; --type-credit_card: #b3261e;
+  --type-loan: #a8450f; --type-mortgage: #7d4a32; --type-property: #0b5c99;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
@@ -56,6 +58,7 @@ button.danger { color: var(--bad); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 #theme { margin-left: auto; }
 .icon { width: 22px; height: 22px; flex: none; vertical-align: -5px; margin-right: var(--space-2); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon-loan { color: var(--type-loan); } .icon-mortgage { color: var(--type-mortgage); } .icon-property { color: var(--type-property); }
 .icon-current_savings { color: var(--type-current_savings); } .icon-cash_isa { color: var(--type-cash_isa); }
 .icon-stocks_isa { color: var(--type-stocks_isa); } .icon-lifetime_isa { color: var(--type-lifetime_isa); }
 .icon-pension { color: var(--type-pension); } .icon-stock_plan { color: var(--type-stock_plan); }

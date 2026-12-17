@@ -21,7 +21,7 @@ class UpgradeTests(unittest.TestCase):
                 conn.execute("INSERT INTO settings VALUES ('theme', 'light')")
                 conn.commit()
                 db.init(conn)
-                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], migrate.VERSION)
                 self.assertEqual(accounts.list_accounts(conn)[0]["current_pence"], 9)
                 before = list(conn.iterdump())
                 db.init(conn)

@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, assumptions, checkin, csvio, defaults, isa, portfolio, pots, projection, settings, targets
+from . import accounts, assumptions, checkin, csvio, debt, defaults, isa, portfolio, pots, projection, settings, targets
 from .money import parse_pence
 from .validate import NotFound, list_deleted
 
@@ -64,7 +64,15 @@ def _instance(conn, query, body):
 
 @route("GET", "/api/accounts")
 def _list_accounts(conn, query, body):
-    return {"accounts": accounts.list_accounts(conn)}
+    listed = accounts.list_accounts(conn)
+    for account in listed:
+        if account.get("terms"):
+            account["terms"] = _percent_terms(account["terms"])
+    return {"accounts": listed}
+
+
+def _percent_terms(terms):
+    return terms and dict(terms, apr=round(terms["apr"] * 100, 4))
 
 
 @route("POST", "/api/accounts")
@@ -274,6 +282,35 @@ def _get_assumptions(conn, query, body, id):
 def _put_assumptions(conn, query, body, id):
     assumptions.set(conn, id, _rate_percent(body.get("annual_rate")),
                     parse_pence(body.get("monthly_contribution")))
+    return {"ok": True}
+
+
+def _optional_pence(value):
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    return parse_pence(value)
+
+
+@route("GET", "/api/accounts/<id>/terms")
+def _get_terms(conn, query, body, id):
+    return {"terms": _percent_terms(debt.get_terms(conn, id))}
+
+
+@route("PUT", "/api/accounts/<id>/terms")
+def _put_terms(conn, query, body, id):
+    apr, term = body.get("apr"), body.get("term_months")
+    if type(apr) not in (int, float):
+        raise ValueError("Enter an APR")
+    if term is not None and type(term) is not int:
+        raise ValueError("Enter the term as a whole number of months")
+    debt.set_terms(conn, id, apr / 100, parse_pence(body.get("monthly_payment")),
+                   _optional_pence(body.get("credit_limit")), term)
+    return {"ok": True}
+
+
+@route("PUT", "/api/accounts/<id>/link-mortgage")
+def _link_mortgage(conn, query, body, id):
+    accounts.link_mortgage(conn, id, _account_id(body.get("mortgage_id")))
     return {"ok": True}
 
 

@@ -1,11 +1,12 @@
 import datetime
 
+from . import debt
+from .debt import LIABILITY_TYPES
 from .defaults import DEFAULT_RATES
 from .validate import check_date, clean_name, require, set_deleted
 
 TYPES = ("current_savings", "cash_isa", "stocks_isa", "lifetime_isa", "pension",
-         "stock_plan", "other_holding", "credit_card")
-LIABILITY = "credit_card"
+         "stock_plan", "other_holding", "credit_card", "loan", "mortgage", "property")
 
 
 def _check_type(value):
@@ -50,8 +51,49 @@ def list_accounts(conn) -> list:
                COALESCE((SELECT pence FROM snapshots s WHERE s.account_id = a.id
                          ORDER BY date DESC LIMIT 1), 0) AS current_pence
         FROM accounts a WHERE a.deleted_at IS NULL ORDER BY a.name COLLATE NOCASE, a.id""")
-    return [dict(row, is_liability=row["type"] == LIABILITY,
-                 default_rate=DEFAULT_RATES[row["type"]]) for row in rows]
+    result = []
+    for row in rows.fetchall():
+        account = dict(row, is_liability=row["type"] in LIABILITY_TYPES,
+                       default_rate=DEFAULT_RATES[row["type"]])
+        if account["is_liability"]:
+            account["terms"] = debt.get_terms(conn, row["id"])
+            account["utilisation"] = debt.utilisation(conn, row["id"])
+        if row["type"] == "property":
+            account["equity"] = equity(conn, row["id"])
+        result.append(account)
+    return result
+
+
+def equity(conn, property_id: int):
+    """Value less the linked mortgage, or None without a live one."""
+    row = conn.execute("""
+        SELECT m.id AS mortgage_id FROM property_links l
+        JOIN accounts p ON p.id = l.property_id AND p.type = 'property' AND p.deleted_at IS NULL
+        JOIN accounts m ON m.id = l.mortgage_id AND m.type = 'mortgage' AND m.deleted_at IS NULL
+        WHERE l.property_id = ?""", (property_id,)).fetchone()
+    if row is None:
+        return None
+    value, owed = (_latest(conn, account_id) for account_id in (property_id, row["mortgage_id"]))
+    return {"value_pence": value, "mortgage_pence": owed, "equity_pence": value - owed}
+
+
+def _latest(conn, account_id: int) -> int:
+    row = conn.execute("SELECT pence FROM snapshots WHERE account_id = ? ORDER BY date DESC LIMIT 1",
+                       (account_id,)).fetchone()
+    return row["pence"] if row else 0
+
+
+def link_mortgage(conn, property_id: int, mortgage_id: int) -> None:
+    """A mortgage_id of None removes the link."""
+    if require(conn, "accounts", property_id)["type"] != "property":
+        raise ValueError("Only a property can have a mortgage")
+    if mortgage_id is not None and require(conn, "accounts", mortgage_id)["type"] != "mortgage":
+        raise ValueError("Choose a mortgage account")
+    with conn:
+        if mortgage_id is None:
+            conn.execute("DELETE FROM property_links WHERE property_id = ?", (property_id,))
+        else:
+            conn.execute("INSERT OR REPLACE INTO property_links VALUES (?, ?)", (property_id, mortgage_id))
 
 
 def check_balance_date(date: str) -> str:
@@ -129,7 +171,7 @@ def net_worth_history(conn, since: str = None) -> list:
     history = {}
     total = 0
     for row in rows:
-        value = -row["pence"] if row["type"] == LIABILITY else row["pence"]
+        value = -row["pence"] if row["type"] in LIABILITY_TYPES else row["pence"]
         total += value - latest.get(row["account_id"], 0)
         latest[row["account_id"]] = value
         history[row["date"]] = total

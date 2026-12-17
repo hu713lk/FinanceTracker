@@ -9,6 +9,9 @@ const ICON_PATHS = {
   stock_plan: "M4 8h16v12H4zM9 8V5h6v3M4 13h16",
   other_holding: "M7 4h10l4 6-9 10L3 10zM3 10h18",
   credit_card: "M3 6h18v12H3zM3 10h18M6 15h4",
+  loan: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M15 9c-1-2-5-2-5 1v6H9h6M9 12h4",
+  mortgage: "M3 11l9-7 9 7M5 10v10h14V10M9 17l6-6M9.5 12v.01M14.5 16v.01",
+  property: "M3 21h18M5 21V5h9v16M14 10h5v11M8 9h3M8 13h3M8 17h3",
 };
 
 function icon(type) {
