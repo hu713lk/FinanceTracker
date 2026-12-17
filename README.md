@@ -50,7 +50,13 @@ who can use your computer account can read it.
 
 ## Using it
 
+- **Check-in:** once a month, update every balance on one page. Press Enter to move down the
+  list, then Save all. If any amount cannot be read, nothing is saved and the row is marked.
+- Amounts can be typed short: `1.2k` is £1,200 and `2m` is £2,000,000.
 - Enter a new balance whenever you like. A second entry on the same date replaces the first.
+- Deleted an account or pot by mistake? Choose **Undo**, or restore it within 30 days from
+  Settings, under Recently deleted. After that it is removed for good.
+- The button at the top right switches between dark and light.
 - Credit cards: enter the amount you owe as a positive number.
 - ISA allowance: record what you pay in on the ISA screen. Balances do not count towards it.
   Transfers between ISAs are not new contributions, so leave them out.

@@ -4,7 +4,7 @@ import re
 import unittest
 
 import jsrun
-from finance import accounts
+from finance import accounts, money
 
 
 def luminance(colour):
@@ -51,6 +51,17 @@ class ScriptTests(unittest.TestCase):
         self.assertNotIn("<img", nasty)
         self.assertIn("&lt;img", nasty)
         self.assertIn('stroke-dasharray="100 100"', over)
+
+    def test_browser_amounts_match_the_server(self):
+        texts = ["1.2k", "2m", "£1,200", "-1k", "1.2.3k", "k", "", "  ", "1234.5", "-£5.20", "abc",
+                 "1.234", "1.23456k", "1.234567k", "3 K", "1000000000000m", "0.07", "12.", "--1"]
+        expected = []
+        for text in texts:
+            try:
+                expected.append(money.parse_pence(text))
+            except ValueError:
+                expected.append(None)
+        self.assertEqual(jsrun.run("amount.js", "%s.map(parsePence)" % json.dumps(texts)), expected)
 
     def test_providers(self):
         providers = jsrun.run("provider-list.js", "PROVIDERS")

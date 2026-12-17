@@ -11,6 +11,8 @@ const banner = document.getElementById("error");
 let charts = [];
 let pending = [];      // work that needs the new page to be on screen
 let renderCount = 0;
+let notice = "";       // shown once on the next dashboard
+let added = "";        // name of the account just added
 
 async function api(method, path, body) {
   const options = { method, headers: {} };
@@ -25,7 +27,9 @@ async function api(method, path, body) {
     throw new Error("Cannot reach the app. Is the launcher window still open?");
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Something went wrong");
+  if (!response.ok) {
+    throw Object.assign(new Error(data.error || "Something went wrong"), { fields: data.fields });
+  }
   return data;
 }
 
@@ -170,9 +174,19 @@ function changeSinceLastMonth(data) {
   return `${change > 0 ? "Up " : change < 0 ? "Down " : "No change: "}${fmtGBP(Math.abs(change))} since last month`;
 }
 
+function reminder(days, accounts) {
+  if (!accounts.length || (days !== null && days <= 28)) return null;
+  const text = days === null ? "You have not recorded any balances yet. " : `It's been ${days} days. `;
+  return h("section", { class: "card reminder" }, text, h("a", { href: "#/checkin" }, "Start your check-in"));
+}
+
 async function dashboard() {
-  const [data, { accounts }] = await Promise.all([
-    api("GET", "/api/networth"), api("GET", "/api/accounts")]);
+  const [data, { accounts }, checkin] = await Promise.all([
+    api("GET", "/api/networth"), api("GET", "/api/accounts"), api("GET", "/api/checkin")]);
+  const saved = notice && h("p", { class: "card success", role: "status" }, notice);
+  notice = "";
+  const heading = h("div", { class: "toolbar" }, h("h1", {}, "Dashboard"),
+    accounts.length ? h("a", { class: "button", href: "#/checkin" }, "Monthly check-in") : null);
   const tile = (title, pence, note) => card(title,
     h("p", { class: "figure" }, fmtGBP(pence)), note && h("p", { class: "muted" }, note));
   const hero = tile("Net worth", data.net_pence, changeSinceLastMonth(data));
@@ -181,7 +195,7 @@ async function dashboard() {
     tile("Assets", data.assets_pence),
     tile("Credit cards owed", data.liabilities_pence));
   if (!accounts.length) {
-    return [h("h1", {}, "Dashboard"), tiles,
+    return [heading, saved, tiles,
       card("Nothing here yet", h("p", {}, h("a", { href: "#/accounts" }, "Add your first account")))];
   }
   const history = data.history.length
@@ -199,7 +213,8 @@ async function dashboard() {
           h("div", { style: `width:${Math.max(0, pence / total * 100)}%` }))),
         h("td", { class: "money" }, fmtGBP(owed ? -pence : pence)));
     }));
-  return [h("h1", {}, "Dashboard"), tiles, card("Net worth over time", history), card("By type", breakdown)];
+  return [heading, saved, reminder(checkin.days_since_update, accounts), tiles,
+    card("Net worth over time", history), card("By type", breakdown)];
 }
 
 /* Accounts */
@@ -228,11 +243,11 @@ function accountRow(account) {
     return form(() => api("PUT", `/api/accounts/${account.id}`,
       { name: name.value, type: type.value, provider: provider.value }),
       nameLabel, typeLabel, providerLabel, h("button", { class: "primary" }, "Save"),
-      h("button", { type: "button", class: "danger", onclick: () => {
-        if (confirm(`Delete "${account.name}" and all its history?`)) {
-          act(() => api("DELETE", `/api/accounts/${account.id}`));
-        }
-      } }, "Delete account"));
+      h("button", { type: "button", class: "danger", onclick: () => act(async () => {
+        await api("DELETE", `/api/accounts/${account.id}`);
+        offerUndo(account.name, `/api/accounts/${account.id}/restore`);
+        if (location.hash !== "#/accounts") location.hash = "#/accounts";
+      }) }, "Delete account"));
   };
   return h("div", {},
     h("div", { class: "row" },
@@ -250,14 +265,43 @@ async function accountsPage() {
     const rows = accounts.filter((a) => a.type === type);
     return rows.length ? card(name, rows.map(accountRow)) : null;
   });
-  const [nameLabel, name] = field("Name", { required: true });
-  const [typeLabel, type] = select("Type", typeOptions);
-  const [providerLabel, provider] = field("Provider (optional)", {});
   return [h("h1", {}, "Accounts"),
     accounts.length ? groups : h("p", { class: "muted" }, "No accounts yet. Add one below."),
-    card("Add account", form(() => api("POST", "/api/accounts",
-      { name: name.value, type: type.value, provider: provider.value }),
-      nameLabel, typeLabel, providerLabel, h("button", { class: "primary" }, "Add account")))];
+    card("Add account", guidedAdd())];
+}
+
+/** Pick a type, then name, provider and opening balance in one step. */
+function guidedAdd() {
+  const box = h("div", {});
+  const tiles = () => h("div", { class: "type-tiles" }, typeOptions.map(([type, name]) =>
+    h("button", { type: "button", class: "type-tile", "aria-pressed": "false", onclick: () => details(type) },
+      typeIcon(type), name)));
+  const details = (type) => {
+    const picker = tiles();
+    picker.children[typeOptions.findIndex(([t]) => t === type)].setAttribute("aria-pressed", "true");
+    const [nameLabel, name] = field("Name", { required: true });
+    const [providerLabel, provider] = field("Provider (optional)", { list: "providers", autocomplete: "off" });
+    const [amountLabel, amount] = field(
+      type === "credit_card" ? "Amount owed (£, optional)" : "Opening balance (£, optional)", {});
+    box.replaceChildren(picker, form(async () => {
+      await api("POST", "/api/accounts", { name: name.value, type, provider: provider.value,
+        opening_balance: amount.value, date: localISO(new Date()) });
+      added = name.value.trim();
+    }, nameLabel, providerLabel, amountLabel, h("button", { class: "primary" }, "Add account"),
+      h("datalist", { id: "providers" }, PROVIDERS.map((p) => h("option", { value: p })))));
+    name.focus();
+  };
+  if (added) {
+    box.append(h("p", { class: "success", role: "status" }, `Added ${added}. `,
+      h("button", { type: "button", onclick: () => {
+        added = "";
+        box.replaceChildren(tiles());
+        box.querySelector("button").focus();
+      } }, "Add another")));
+  } else {
+    box.append(tiles());
+  }
+  return box;
 }
 
 /* Account detail and projection */
@@ -324,7 +368,7 @@ function projectionPanel(account) {
   const panel = card("Projection",
     h("p", { class: "muted" }, "Assumptions, not a forecast. Low and high are 2% either side of your rate."),
     h("div", { class: "control" }, h("span", {}, "Starting balance (£)"), start),
-    control("rate", "Annual growth rate (%)", 5, -10, 15, 0.1),
+    control("rate", "Annual growth rate (%)", +(account.default_rate * 100).toFixed(2), -10, 15, 0.1),
     control("contribution", "Monthly contribution (£)", 0, 0, 2000, 10),
     control("years", "Years", 10, 0, 60, 1),
     h("label", { style: "flex-direction:row;gap:8px" }, adjust, "Adjust for inflation"),
@@ -410,16 +454,18 @@ function potCard(pot, accounts) {
       form(() => api("PUT", `/api/pots/${pot.id}`, {
         name: name.value, target: target.value, target_date: parseDate(date.value), account_id: link.value }),
         nameLabel, targetLabel, dateLabel, linkLabel, h("button", {}, "Save"),
-        h("button", { type: "button", class: "danger", onclick: () => {
-          if (confirm(`Delete the pot "${pot.name}"?`)) act(() => api("DELETE", `/api/pots/${pot.id}`));
-        } }, "Delete pot"))));
+        h("button", { type: "button", class: "danger", onclick: () => act(async () => {
+          await api("DELETE", `/api/pots/${pot.id}`);
+          offerUndo(pot.name, `/api/pots/${pot.id}/restore`);
+        }) }, "Delete pot"))));
 }
 
 const accountOptions = (accounts) => [["", "Not linked"],
   ...accounts.filter((a) => !a.is_liability).map((a) => [a.id, a.name])];
 
 async function potsPage() {
-  const [{ pots }, { accounts }] = await Promise.all([api("GET", "/api/pots"), api("GET", "/api/accounts")]);
+  const [{ pots }, { accounts }, presets] = await Promise.all([
+    api("GET", "/api/pots"), api("GET", "/api/accounts"), api("GET", "/api/presets")]);
   const [nameLabel, name] = field("Name", { required: true });
   const [targetLabel, target] = field("Target (£)", { inputmode: "decimal", required: true });
   const [dateLabel, date] = field("Target date", { placeholder: "DD/MM/YYYY", required: true });
@@ -427,7 +473,9 @@ async function potsPage() {
   return [h("h1", {}, "Pots"),
     h("p", { class: "muted" }, "Pots are goals. They label money you already have and never move it."),
     pots.length ? pots.map((pot) => potCard(pot, accounts)) : h("p", {}, "No pots yet. Create your first one below."),
-    card("New pot", form(() => api("POST", "/api/pots", {
+    card("New pot", h("div", { class: "chips" }, presets.pots.map((preset) =>
+      h("button", { type: "button", class: "chip", onclick: () => { name.value = preset; target.focus(); } }, preset))),
+      form(() => api("POST", "/api/pots", {
       name: name.value, target: target.value, target_date: parseDate(date.value), account_id: link.value }),
       nameLabel, targetLabel, dateLabel, linkLabel, h("button", { class: "primary" }, "Create pot")))];
 }
@@ -444,7 +492,9 @@ async function readCsv(file) {
 }
 
 async function settingsPage() {
-  const { accounts } = await api("GET", "/api/accounts");
+  const [{ accounts }, deleted] = await Promise.all([api("GET", "/api/accounts"), api("GET", "/api/deleted")]);
+  const removed = [...deleted.accounts.map((a) => ({ ...a, kind: "accounts", what: "Account" })),
+    ...deleted.pots.map((p) => ({ ...p, kind: "pots", what: "Pot" }))];
   const [accountLabel, account] = select("Account", accounts.map((a) => [a.id, a.name]));
   const [fileLabel, file] = field("CSV file", { type: "file", accept: ".csv,text/csv", required: true });
   const result = h("div", { "aria-live": "polite" });
@@ -468,16 +518,152 @@ async function settingsPage() {
       h("p", { class: "muted" }, "Needs a date column and a balance (or amount) column."),
       accounts.length ? importForm : h("p", {}, h("a", { href: "#/accounts" }, "Add an account first")),
       result),
+    card("Recently deleted",
+      h("p", { class: "muted" }, "Deleted accounts and pots are kept for 30 days."),
+      removed.length ? removed.map((item) => h("div", { class: "row" },
+        h("span", {}, `${item.what}: ${item.name}`, " ",
+          h("span", { class: "muted" }, `deleted ${fmtDate(item.deleted_at)}`)),
+        h("button", { type: "button", "aria-label": `Restore ${item.name}`,
+          onclick: () => act(() => api("POST", `/api/${item.kind}/${item.id}/restore`)) }, "Restore")))
+        : h("p", {}, "Nothing to restore.")),
     card("Reset", h("p", {}, "Deletes every account, balance, contribution and pot. Back up first."),
       form(async () => {
         await api("POST", "/api/reset", { confirm: confirmWord.value });
+        document.getElementById("toasts").replaceChildren();
         location.hash = "#/";
       }, confirmLabel, h("button", { class: "danger" }, "Delete everything")))];
+}
+
+/* Undo */
+
+function offerUndo(name, restorePath) {
+  const toast = h("div", { class: "toast" }, h("span", {}, `Deleted ${name}.`),
+    h("button", { type: "button", onclick: () => {
+      toast.remove();
+      act(() => api("POST", restorePath));
+    } }, "Undo"));
+  document.getElementById("toasts").append(toast);
+  setTimeout(() => toast.remove(), 8000);
+}
+
+/* Monthly check-in */
+
+const signed = (pence) => (pence > 0 ? "+" : pence < 0 ? "−" : "") + fmtGBP(Math.abs(pence));
+
+async function checkinPage() {
+  const { rows } = await api("GET", "/api/checkin");
+  if (!rows.length) {
+    return [h("h1", {}, "Monthly check-in"),
+      card("No accounts yet", h("p", {}, h("a", { href: "#/accounts" }, "Add your first account")))];
+  }
+  const [dateLabel, date] = field("Date", { value: todayText() });
+  const total = h("strong", { class: "percent" });
+  const totalChange = h("span", {});
+  const save = h("button", { class: "primary" }, "Save all");
+  const chosenDate = () => { try { return parseDate(date.value); } catch (err) { return null; } };
+  // A date older than a row's newest balance only adds history, so it leaves today's figure alone.
+  const isOlder = (row) => row.last_date !== null && chosenDate() !== null && chosenDate() < row.last_date;
+  const sign = (row) => (row.is_liability ? -1 : 1);
+
+  const items = rows.map((row) => {
+    const input = h("input", { autocomplete: "off", "aria-label": `${row.name} ${row.is_liability ? "amount owed" : "balance"}`,
+      value: row.last_pence === null ? "" : (row.last_pence / 100).toFixed(2) });
+    const change = h("span", { class: "change" });
+    const problem = h("span", { class: "warning problem" });
+    const el = h("div", { class: "checkin-row" },
+      h("div", {}, typeIcon(row.type), h("strong", {}, row.name),
+        h("div", { class: "muted" }, TYPE_NAMES[row.type], " · ", row.last_pence === null ? "No balance yet"
+          : `${fmtGBP(row.last_pence)}${row.is_liability ? " owed" : ""} on ${fmtDate(row.last_date)}`)),
+      input, change, problem);
+    const item = { row, input, change, problem, el, typed: false };
+    input.addEventListener("input", () => {
+      item.typed = true;
+      el.classList.remove("invalid");
+      input.removeAttribute("aria-invalid");
+      problem.textContent = "";
+      update();
+    });
+    return item;
+  });
+
+  function update() {
+    let now = 0;
+    let before = 0;
+    for (const { row, input, change } of items) {
+      const last = row.last_pence || 0;
+      const blank = !input.value.trim();
+      const value = blank ? null : parsePence(input.value);
+      before += sign(row) * last;
+      now += sign(row) * (value === null || isOlder(row) ? last : value);
+      change.className = "change";
+      change.textContent = !blank && value === null ? "Check this amount" : "";
+      if (value !== null && row.last_pence !== null) {
+        const difference = value - row.last_pence;
+        change.textContent = difference ? signed(difference) : "No change";
+        if (difference) change.classList.add(difference * sign(row) > 0 ? "good" : "bad");
+      }
+    }
+    total.textContent = fmtGBP(now);
+    totalChange.textContent = `Change: ${signed(now - before)}`;
+  }
+  date.addEventListener("input", update);
+
+  const inputs = [date, ...items.map((item) => item.input)];
+  inputs.forEach((input, i) => input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();   // Enter moves on; only the button saves
+    const next = inputs[i + 1] || save;
+    next.focus();
+    if (next.select) next.select();
+  }));
+
+  async function submit() {
+    const day = parseDate(date.value);
+    const balances = {};
+    for (const { row, input, typed } of items) {
+      // Untouched figures must not be written into the past.
+      if (input.value.trim() && (typed || !isOlder(row))) balances[row.account_id] = input.value;
+    }
+    if (!Object.keys(balances).length) throw new Error("Nothing to save. Enter at least one balance.");
+    let result;
+    try {
+      result = await api("POST", "/api/checkin", { date: day, balances });
+    } catch (err) {
+      const bad = items.filter((item) => (err.fields || {})[item.row.account_id]);
+      for (const item of bad) {
+        item.el.classList.add("invalid");
+        item.input.setAttribute("aria-invalid", "true");
+        item.problem.textContent = err.fields[item.row.account_id];
+      }
+      if (bad.length) setTimeout(() => bad[0].input.select(), 0);   // typing replaces it
+      throw err;
+    }
+    const change = result.change_pence;
+    const moved = change === null ? `is now ${fmtGBP(result.net_pence)}`
+      : change ? `${change > 0 ? "up" : "down"} ${fmtGBP(Math.abs(change))}` : "unchanged";
+    notice = `Saved ${result.saved} ${result.saved === 1 ? "balance" : "balances"}. Net worth ${moved}.`;
+    location.hash = "#/";
+  }
+
+  let saving = false;
+  const sheet = h("form", { class: "checkin", novalidate: true, onsubmit: (event) => {
+    event.preventDefault();
+    if (saving) return;
+    saving = true;
+    act(submit, false).finally(() => { saving = false; });
+  } },
+    dateLabel,
+    h("section", { class: "card" }, items.map((item) => item.el)),
+    h("div", { class: "checkin-footer" },
+      h("span", {}, "Net worth ", total), totalChange, save));
+  update();
+  return [h("h1", {}, "Monthly check-in"), sheet];
 }
 
 /* Router */
 
 const ROUTES = [
+  [/^#\/checkin$/, checkinPage],
   [/^#\/$/, dashboard],
   [/^#\/accounts$/, accountsPage],
   [/^#\/accounts\/(\d+)$/, accountPage],
@@ -525,7 +711,7 @@ themeButton.addEventListener("click", () => act(async () => {
   applyTheme(theme);
 }, false));
 
-window.addEventListener("hashchange", () => { banner.hidden = true; render(); });
+window.addEventListener("hashchange", () => { banner.hidden = true; added = ""; render(); });
 
 async function start() {
   try {
