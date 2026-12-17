@@ -292,7 +292,7 @@ def _portfolio(conn, query, body):
     real = query.get("real", "0")
     if real not in ("0", "1"):
         raise ValueError("Choose whether to show today's money")
-    stop = _number(query, "stop_after", None) if "stop_after" in query else None
+    stop = _number(query, "stop_after", None) if query.get("stop_after") else None
     shift = _number(query, "rate_shift", 0)
     if not math.isfinite(shift):
         raise ValueError("Enter a number for rate_shift")
