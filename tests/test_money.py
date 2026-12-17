@@ -11,6 +11,19 @@ class ParsePenceTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(money.parse_pence(text), pence)
 
+    def test_thousands_and_millions(self):
+        cases = {"1.2k": 120000, "2m": 200000000, "-1k": -100000, "£1,200": 120000,
+                 "2.5K": 250000, "1.25M": 125000000, "1.23456k": 123456, "3 k": 300000}
+        for text, pence in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(money.parse_pence(text), pence)
+
+    def test_rejects_bad_suffixes(self):
+        for text in ["1.2.3k", "k", "m", "-k", "1kk", "k1", "1.234567k", "1000000000000m", "1.k.", "1b"]:
+            with self.subTest(text=text):
+                with self.assertRaisesRegex(ValueError, "Enter an amount like 1234.50"):
+                    money.parse_pence(text)
+
     def test_rejects_bad_input_with_clear_message(self):
         for text in ["abc", "", "1.234", "--5", "1e3", "nan", "9" * 30, None, 12.5, "١٢"]:
             with self.subTest(text=text):

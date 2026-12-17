@@ -1,5 +1,6 @@
 import datetime
 
+from .defaults import DEFAULT_RATES
 from .validate import check_date, clean_name, require, set_deleted
 
 TYPES = ("current_savings", "cash_isa", "stocks_isa", "lifetime_isa", "pension",
@@ -13,11 +14,15 @@ def _check_type(value):
     return value
 
 
-def create_account(conn, name: str, type: str, provider: str = "") -> int:
-    with conn:
-        return conn.execute(
+def create_account(conn, name: str, type: str, provider: str = "",
+                   opening_pence: int = None, date: str = None) -> int:
+    with conn:  # one transaction: a bad date leaves no half-made account
+        account_id = conn.execute(
             "INSERT INTO accounts (name, type, provider) VALUES (?, ?, ?)",
             (clean_name(name), _check_type(type), str(provider or "").strip()[:100])).lastrowid
+        if opening_pence is not None:
+            upsert_balance(conn, account_id, date or datetime.date.today().isoformat(), opening_pence)
+    return account_id
 
 
 def update_account(conn, account_id: int, name=None, type=None, provider=None) -> None:
@@ -45,7 +50,8 @@ def list_accounts(conn) -> list:
                COALESCE((SELECT pence FROM snapshots s WHERE s.account_id = a.id
                          ORDER BY date DESC LIMIT 1), 0) AS current_pence
         FROM accounts a WHERE a.deleted_at IS NULL ORDER BY a.name COLLATE NOCASE, a.id""")
-    return [dict(row, is_liability=row["type"] == LIABILITY) for row in rows]
+    return [dict(row, is_liability=row["type"] == LIABILITY,
+                 default_rate=DEFAULT_RATES[row["type"]]) for row in rows]
 
 
 def check_balance_date(date: str) -> str:

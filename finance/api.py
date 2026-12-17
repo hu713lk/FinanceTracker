@@ -4,7 +4,7 @@ import hashlib
 import os
 import re
 
-from . import accounts, checkin, csvio, isa, pots, projection
+from . import accounts, checkin, csvio, defaults, isa, pots, projection
 from .money import parse_pence
 from .validate import NotFound, list_deleted
 
@@ -68,8 +68,14 @@ def _list_accounts(conn, query, body):
 
 @route("POST", "/api/accounts")
 def _create_account(conn, query, body):
+    opening = body.get("opening_balance")
+    if opening is None or (isinstance(opening, str) and not opening.strip()):
+        opening_pence = None
+    else:
+        opening_pence = parse_pence(opening)
     return {"id": accounts.create_account(
-        conn, body.get("name"), body.get("type"), body.get("provider", ""))}
+        conn, body.get("name"), body.get("type"), body.get("provider", ""),
+        opening_pence, body.get("date"))}
 
 
 @route("PUT", "/api/accounts/<id>")
@@ -246,3 +252,8 @@ def _post_checkin(conn, query, body):
         raise ValueError("Enter some balances")
     return checkin.save(conn, body.get("date"),
                         {_account_id(key): value for key, value in balances.items()})
+
+
+@route("GET", "/api/presets")
+def _presets(conn, query, body):
+    return {"pots": defaults.POT_PRESETS}
