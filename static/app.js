@@ -91,6 +91,26 @@ function form(onSubmit, ...children) {
 const card = (title, ...children) => h("section", { class: "card" }, title && h("h2", {}, title), children);
 const colour = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+function paint(chart, series) {
+  series.forEach((s, i) => {
+    chart.data.datasets[i].borderColor = chart.data.datasets[i].backgroundColor = colour(s.colour);
+  });
+  for (const axis of Object.values(chart.options.scales)) {
+    axis.grid.color = colour("--line");
+    axis.ticks.color = colour("--muted");
+  }
+  chart.options.plugins.legend.labels.color = colour("--text");
+}
+
+/** Trusted, escaped markup from icons.js as an element. */
+function graphic(markup) {
+  const holder = document.createElement("template");
+  holder.innerHTML = markup;
+  return holder.content.firstChild;
+}
+
+const typeIcon = (type) => graphic(icon(type));
+
 /** A chart over {x, y} points with y in pence. */
 function lineChart(label, series, formatX) {
   const canvas = h("canvas", { role: "img", "aria-label": label });
@@ -100,13 +120,12 @@ function lineChart(label, series, formatX) {
   const low = Math.min(...xs), high = Math.max(...xs);
   const pad = Math.max(0, (6 - (high - low)) / 2);
   pending.push(() => {
-    const axis = { grid: { color: colour("--line") }, ticks: { color: colour("--muted") } };
+    const axis = () => ({ grid: {}, ticks: {} });
     handle.chart = new Chart(canvas, {
       type: "line",
       data: {
         datasets: series.map((s) => ({
-          label: s.label, data: s.data, borderColor: colour(s.colour),
-          backgroundColor: colour(s.colour), borderWidth: 2,
+          label: s.label, data: s.data, borderWidth: 2,
           pointRadius: s.data.length > 30 ? 0 : 4,
         })),
       },
@@ -114,21 +133,22 @@ function lineChart(label, series, formatX) {
         responsive: true, maintainAspectRatio: false, animation: false,
         interaction: { mode: "index", intersect: false },
         plugins: {
-          legend: { display: series.length > 1, labels: { color: colour("--text") } },
+          legend: { display: series.length > 1, labels: {} },
           tooltip: { callbacks: {
             title: (items) => formatX(items[0].parsed.x),
             label: (item) => `${item.dataset.label}: ${fmtGBP(item.parsed.y)}`,
           } },
         },
         scales: {
-          x: { ...axis, type: "linear", min: low - pad, max: high + pad,
-               ticks: { ...axis.ticks, maxTicksLimit: 6, precision: 0, includeBounds: false,
-                        callback: (v) => formatX(v) } },
-          y: { ...axis, ticks: { ...axis.ticks, callback: (v) => gbp.format(v / 100).replace(/\.00$/, "") } },
+          x: { ...axis(), type: "linear", min: low - pad, max: high + pad,
+               ticks: { maxTicksLimit: 6, precision: 0, includeBounds: false, callback: (v) => formatX(v) } },
+          y: { ...axis(), ticks: { callback: (v) => gbp.format(v / 100).replace(/\.00$/, "") } },
         },
       },
     });
-    charts.push(handle.chart);
+    paint(handle.chart, series);
+    handle.chart.update();
+    charts.push({ chart: handle.chart, series });
   });
   return [h("div", { class: "chart" }, canvas), handle];
 }
@@ -155,8 +175,9 @@ async function dashboard() {
     api("GET", "/api/networth"), api("GET", "/api/accounts")]);
   const tile = (title, pence, note) => card(title,
     h("p", { class: "figure" }, fmtGBP(pence)), note && h("p", { class: "muted" }, note));
-  const tiles = h("div", { class: "tiles" },
-    tile("Net worth", data.net_pence, changeSinceLastMonth(data)),
+  const hero = tile("Net worth", data.net_pence, changeSinceLastMonth(data));
+  hero.classList.add("hero");
+  const tiles = h("div", { class: "tiles" }, hero,
     tile("Assets", data.assets_pence),
     tile("Credit cards owed", data.liabilities_pence));
   if (!accounts.length) {
@@ -174,7 +195,7 @@ async function dashboard() {
       const pence = data.by_type[type];
       const owed = type === "credit_card";
       return h("tr", {},
-        h("td", {}, name, !owed && h("div", { class: "bar" },
+        h("td", {}, typeIcon(type), name, !owed && h("div", { class: "bar" },
           h("div", { style: `width:${Math.max(0, pence / total * 100)}%` }))),
         h("td", { class: "money" }, fmtGBP(owed ? -pence : pence)));
     }));
@@ -215,7 +236,7 @@ function accountRow(account) {
   };
   return h("div", {},
     h("div", { class: "row" },
-      h("span", {}, h("a", { href: `#/accounts/${account.id}` }, account.name), " ",
+      h("span", {}, typeIcon(account.type), h("a", { href: `#/accounts/${account.id}` }, account.name), " ",
         h("span", { class: "muted" }, account.provider)),
       h("span", {}, h("strong", {}, fmtGBP(account.current_pence)), account.is_liability ? " owed " : " ",
         h("button", { type: "button", onclick: toggle("balance", balanceForm) }, "Update balance"), " ",
@@ -336,12 +357,13 @@ async function accountPage(id) {
 async function isaPage() {
   const data = await api("GET", "/api/isa");
   const percent = Math.min(100, data.used_pence / data.allowance_pence * 100);
+  const used = Math.round(data.used_pence / data.allowance_pence * 100);
   const summary = card(`Tax year ${data.tax_year}`,
+    h("div", { class: data.over_allowance ? "ring-row over" : "ring-row" },
+      graphic(ring(percent, `${used}% of the ISA allowance used`)),
+      h("span", { class: "percent" }, `${used}%`)),
     h("p", { class: "figure" }, fmtGBP(data.used_pence)),
     h("p", { class: "muted" }, `used of ${fmtGBP(data.allowance_pence)}. ${fmtGBP(data.remaining_pence)} remaining.`),
-    h("div", { class: data.over_allowance ? "bar over" : "bar", role: "progressbar",
-               "aria-valuenow": Math.round(percent), "aria-valuemin": 0, "aria-valuemax": 100 },
-      h("div", { style: `width:${percent}%` })),
     data.over_allowance && h("p", { class: "warning" },
       `Warning: you are ${fmtGBP(data.used_pence - data.allowance_pence)} over the ISA allowance.`));
   if (!data.by_account.length) {
@@ -375,9 +397,10 @@ function potCard(pot, accounts) {
   const [dateLabel, date] = field("Target date", { value: fmtDate(pot.target_date), required: true });
   const [linkLabel, link] = select("Earmarked in", accountOptions(accounts), pot.account_id || "");
   return card(pot.name,
-    h("p", {}, `${fmtGBP(pot.saved_pence)} of ${fmtGBP(pot.target_pence)} (${pot.percent}%) by ${fmtDate(pot.target_date)}`,
+    h("div", { class: "ring-row" }, graphic(ring(pot.percent, `${pot.name}: ${pot.percent}% saved`)),
+      h("span", { class: "percent" }, `${pot.percent}%`)),
+    h("p", {}, `${fmtGBP(pot.saved_pence)} of ${fmtGBP(pot.target_pence)} by ${fmtDate(pot.target_date)}`,
       linked ? ` · in ${linked.name}` : ""),
-    h("div", { class: "bar" }, h("div", { style: `width:${pot.percent}%` })),
     h("p", {}, pot.saved_pence >= pot.target_pence ? "Target reached."
       : h("strong", {}, `${fmtGBP(pot.monthly_needed_pence)} per month needed`)),
     form(() => api("POST", `/api/pots/${pot.id}/add`, { amount: amount.value.replace(/^\s*-/, "") }),
@@ -482,11 +505,34 @@ async function render() {
     return;
   }
   if (ticket !== renderCount) return;   // the user has already moved on
-  charts.forEach((chart) => chart.destroy());
+  charts.forEach(({ chart }) => chart.destroy());
   charts = [];
   view.replaceChildren(...content.flat(Infinity).filter(Boolean));
   pending.splice(0).forEach((draw) => draw());
 }
 
+const themeButton = document.getElementById("theme");
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeButton.textContent = theme === "dark" ? "Light theme" : "Dark theme";
+  charts.forEach(({ chart, series }) => { paint(chart, series); chart.update(); });
+}
+
+themeButton.addEventListener("click", () => act(async () => {
+  const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  await api("PUT", "/api/settings", { theme });   // stored by the server, so the app remembers it
+  applyTheme(theme);
+}, false));
+
 window.addEventListener("hashchange", () => { banner.hidden = true; render(); });
-render();
+
+async function start() {
+  try {
+    applyTheme((await api("GET", "/api/settings")).theme);
+  } catch (err) {
+    applyTheme("dark");
+  }
+  await render();
+}
+start();
