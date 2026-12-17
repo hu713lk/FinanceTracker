@@ -2,7 +2,7 @@
 import datetime
 import re
 
-from . import accounts, isa, pots, projection
+from . import accounts, csvio, isa, pots, projection
 from .money import parse_pence
 from .validate import NotFound
 
@@ -157,4 +157,30 @@ def _delete_pot(conn, query, body, id):
 @route("POST", "/api/pots/<id>/add")
 def _add_to_pot(conn, query, body, id):
     pots.add_to_pot(conn, id, parse_pence(body.get("amount")))
+    return {"ok": True}
+
+
+@route("POST", "/api/accounts/<id>/import")
+def _import(conn, query, body, id):
+    return csvio.import_balances(conn, id, body.get("csv"))
+
+
+@route("GET", "/api/export.csv")
+def _export(conn, query, body):
+    # The BOM makes Excel read the file as UTF-8.
+    data = csvio.export_csv(conn).encode("utf-8-sig")
+    return Raw("text/csv; charset=utf-8", data, "finance-export.csv")
+
+
+@route("GET", "/api/backup")
+def _backup(conn, query, body):
+    path = conn.execute("PRAGMA database_list").fetchone()["file"]
+    return Raw("application/octet-stream", csvio.backup_bytes(path), "finance-backup.db")
+
+
+@route("POST", "/api/reset")
+def _reset(conn, query, body):
+    if body.get("confirm") != "RESET":
+        raise ValueError("Type RESET to confirm")
+    csvio.reset(conn)
     return {"ok": True}
