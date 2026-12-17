@@ -1,10 +1,11 @@
 """Tiny JSON router. Handlers are called as handler(conn, query, body, **path_params)."""
 import datetime
 import hashlib
+import math
 import os
 import re
 
-from . import accounts, assumptions, checkin, csvio, defaults, isa, pots, projection, settings
+from . import accounts, assumptions, checkin, csvio, defaults, isa, portfolio, pots, projection, settings
 from .money import parse_pence
 from .validate import NotFound, list_deleted
 
@@ -270,3 +271,41 @@ def _put_assumptions(conn, query, body, id):
     assumptions.set(conn, id, _rate_percent(body.get("annual_rate")),
                     parse_pence(body.get("monthly_contribution")))
     return {"ok": True}
+
+
+def _extra(text):
+    """"3:250,7:100" -> {3: 25000, 7: 10000}"""
+    result = {}
+    for part in filter(None, text.split(",")):
+        account_id, colon, amount = part.partition(":")
+        if not colon:
+            raise ValueError("Choose an account for the extra saving")
+        pence = parse_pence(amount)
+        if pence < 0:
+            raise ValueError("Extra saving cannot be negative")
+        result[_account_id(account_id)] = pence
+    return result
+
+
+@route("GET", "/api/portfolio")
+def _portfolio(conn, query, body):
+    real = query.get("real", "0")
+    if real not in ("0", "1"):
+        raise ValueError("Choose whether to show today's money")
+    stop = _number(query, "stop_after", None) if "stop_after" in query else None
+    shift = _number(query, "rate_shift", 0)
+    if not math.isfinite(shift):
+        raise ValueError("Enter a number for rate_shift")
+    result = portfolio.project_portfolio(
+        conn, _number(query, "years", 20, int),
+        settings.get(conn)["inflation"] / 100 if real == "1" else 0.0,
+        shift / 100, _extra(query.get("extra", "")), stop)
+    result["assumptions"] = []
+    for account in accounts.list_accounts(conn):
+        saved = assumptions.get(conn, account["id"])
+        result["assumptions"].append({
+            "account_id": account["id"], "name": account["name"], "type": account["type"],
+            "is_liability": account["is_liability"], "current_pence": account["current_pence"],
+            "annual_rate": round(saved["annual_rate"] * 100, 4),
+            "monthly_contribution_pence": saved["monthly_contribution_pence"]})
+    return result
