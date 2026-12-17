@@ -48,16 +48,25 @@ def list_accounts(conn) -> list:
     return [dict(row, is_liability=row["type"] == LIABILITY) for row in rows]
 
 
-def set_balance(conn, account_id: int, date: str, pence: int) -> None:
-    require(conn, "accounts", account_id)
+def check_balance_date(date: str) -> str:
     # There is no way to delete one balance, and a future one would stay "current".
     if check_date(date) > datetime.date.today().isoformat():
         raise ValueError("A balance date cannot be in the future")
+    return date
+
+
+def upsert_balance(conn, account_id: int, date: str, pence: int) -> None:
+    """Does not commit, so callers can save several things together."""
+    conn.execute(
+        "INSERT INTO snapshots (account_id, date, pence) VALUES (?, ?, ?) "
+        "ON CONFLICT (account_id, date) DO UPDATE SET pence = excluded.pence",
+        (account_id, check_balance_date(date), pence))
+
+
+def set_balance(conn, account_id: int, date: str, pence: int) -> None:
+    require(conn, "accounts", account_id)
     with conn:
-        conn.execute(
-            "INSERT INTO snapshots (account_id, date, pence) VALUES (?, ?, ?) "
-            "ON CONFLICT (account_id, date) DO UPDATE SET pence = excluded.pence",
-            (account_id, date, pence))
+        upsert_balance(conn, account_id, date, pence)
 
 
 def list_snapshots(conn, account_id: int) -> list:

@@ -4,7 +4,7 @@ import hashlib
 import os
 import re
 
-from . import accounts, csvio, isa, pots, projection
+from . import accounts, checkin, csvio, isa, pots, projection
 from .money import parse_pence
 from .validate import NotFound, list_deleted
 
@@ -38,6 +38,9 @@ def dispatch(conn, method: str, path: str, query: dict, body: dict):
             params = {k: int(v) for k, v in match.groupdict().items()}
             try:
                 result = handler(conn, query, body, **params)
+            except checkin.CheckinError as err:
+                fields = {str(k): v for k, v in err.errors.items()}
+                return 400, {"error": str(err), "fields": fields}
             except ValueError as err:
                 return 400, {"error": str(err)}
             except NotFound as err:
@@ -227,3 +230,19 @@ def _put_settings(conn, query, body):
         conn.execute("INSERT INTO settings (key, value) VALUES ('theme', ?) "
                      "ON CONFLICT (key) DO UPDATE SET value = excluded.value", (theme,))
     return {"theme": theme}
+
+
+@route("GET", "/api/checkin")
+def _get_checkin(conn, query, body):
+    today = datetime.date.today().isoformat()
+    return {"rows": checkin.rows(conn, today),
+            "days_since_update": checkin.days_since_update(conn, today)}
+
+
+@route("POST", "/api/checkin")
+def _post_checkin(conn, query, body):
+    balances = body.get("balances")
+    if not isinstance(balances, dict):
+        raise ValueError("Enter some balances")
+    return checkin.save(conn, body.get("date"),
+                        {_account_id(key): value for key, value in balances.items()})
