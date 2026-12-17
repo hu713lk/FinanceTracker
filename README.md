@@ -3,7 +3,29 @@
 A private tracker for bank accounts, ISAs, pensions, stock plans, other holdings and credit cards.
 It runs on your own computer. Nothing is sent over the internet.
 
-## Quick start
+## Using the app (Windows)
+
+No Python needed.
+
+1. Unzip `FinanceTracker-windows.zip` anywhere you like. Do not run it from inside the zip.
+2. Open the `FinanceTracker` folder and run `FinanceTracker.exe`. It opens in its own window.
+3. Close the window to quit.
+
+Your data is kept in `%APPDATA%\FinanceTracker`, not in the app folder, so updating means
+replacing the app folder only. Before updating, use **Settings, then Back up database**.
+
+To restore a backup, close the app and copy the backup to `%APPDATA%\FinanceTracker\finance.db`.
+Paste `%APPDATA%\FinanceTracker` into the File Explorer address bar to open that folder.
+
+## Windows warnings
+
+- SmartScreen will say "Windows protected your PC" because the app is not signed.
+  Choose **More info**, then **Run anyway**. Only do this for a copy from someone you trust.
+- Some antivirus tools may also flag it.
+- If no window opens, the app opens in your browser instead, with a box you click **OK** on to
+  quit. Installing the Microsoft Edge WebView2 Runtime brings the window back.
+
+## Running from source (Windows or Mac)
 
 1. Install Python 3.9 or newer from https://www.python.org/downloads/.
    On Windows, tick **Add python.exe to PATH** in the installer.
@@ -18,7 +40,7 @@ If it says you do not have permission, run `chmod +x start.command` in Terminal 
 
 ## Your data
 
-Everything is in one file, `data/finance.db`, inside this folder. It is not encrypted, so anyone
+When run from source, everything is in one file, `data/finance.db`, inside this folder. It is not encrypted, so anyone
 who can use your computer account can read it.
 
 - **Back up:** Settings, then Back up database.
@@ -43,3 +65,20 @@ who can use your computer account can read it.
 - Run: `python server.py` (port 8765, or the next free one).
 - Test: `python -m unittest discover -s tests -v`
 - Build the zip to share: `python make_zip.py`. Only the files listed in that script are packed.
+
+### The desktop app
+
+- Rebuild (on Windows, with Python 3.12):
+
+      python -m venv .venv
+      .venv\Scripts\pip install -r requirements-build.txt
+      .venv\Scripts\python build_exe.py
+
+  This creates `dist\FinanceTracker-windows.zip`. A Mac build would have to be made on a Mac.
+- Running from source uses `./data`, while the packaged app uses `%APPDATA%\FinanceTracker`,
+  so the two have separate databases.
+- To move data from source to the app: in the source copy use Back up database, close the app,
+  then copy the backup to `%APPDATA%\FinanceTracker\finance.db`. This replaces what is there.
+- To point either one at another folder, set `FINANCE_DATA_DIR` to it before starting. To use
+  a backup that way, copy it into that folder and name it `finance.db`.
+- The packaged app writes messages to `desktop.log` in its data folder.
