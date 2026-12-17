@@ -55,6 +55,10 @@ who can use your computer account can read it.
 - **Portfolio:** every account projected together, with what-ifs and an option to show the
   figures in today's money. Credit card balances are held flat. These are not forecasts.
 - **Goals:** set a net worth and a date on the Dashboard to see whether you are on track.
+- **Holdings:** add funds, shares or gold to an investment account to see gains. Once a holding
+  has a price, the account's balance is the total of its holdings.
+- **Debts and property:** save a card's, loan's or mortgage's APR and monthly payment to see when
+  it clears (an estimate), and link a property to its mortgage to see the equity.
 - Amounts can be typed short: `1.2k` is £1,200 and `2m` is £2,000,000.
 - Enter a new balance whenever you like. A second entry on the same date replaces the first.
 - Deleted an account or pot by mistake? Choose **Undo**, or restore it within 30 days from

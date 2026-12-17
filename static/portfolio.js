@@ -83,6 +83,9 @@ async function portfolioPage() {
       h("p", {}, h("a", { href: "#/accounts" }, "Add an account"), " to see where it could go."))];
   }
   const assets = first.assumptions.filter((a) => !a.is_liability);
+  const repaid = (a) => a.is_liability && a.current_pence > 0 && a.terms && a.terms.monthly_payment_pence;
+  const targets = [...assets.filter((a) => a.type !== "property").map((a) => [a.account_id, a.name]),
+    ...first.assumptions.filter(repaid).map((a) => [a.account_id, `${a.name} (overpay)`])];
   const summary = h("p", { class: "percent", "aria-live": "polite" });
   const note = h("p", { class: "warning", role: "alert" });
   const lines = [
@@ -101,7 +104,7 @@ async function portfolioPage() {
     "aria-label": "Rate change (percentage points)" });
   const shiftText = h("output", {}, "0");
   const [extraLabel, extra] = field("Extra per month (£)", {});
-  const [intoLabel, into] = select("Into", assets.map((a) => [a.account_id, a.name]));
+  const [intoLabel, into] = select("Into", targets);
   const [stopLabel, stop] = field("Stop contributions after (years)",
     { type: "number", min: 0, max: 60, step: "any", placeholder: "never" });
 
@@ -112,7 +115,7 @@ async function portfolioPage() {
     const count = Number(years.value);
     const query = new URLSearchParams({ years: count, rate_shift: shift.value, stop_after: stop.value });
     const amount = extra.value.replace(/,/g, "").trim();
-    if (amount && assets.length) query.set("extra", `${into.value}:${amount}`);
+    if (amount && targets.length) query.set("extra", `${into.value}:${amount}`);
     try {
       const [cash, today] = await Promise.all([0, 1].map((flag) =>
         api("GET", `/api/portfolio?${query}&real=${flag}`)));
@@ -161,8 +164,9 @@ async function portfolioPage() {
   const rows = first.assumptions.map((a) => {
     const name = h("td", {}, typeIcon(a.type), a.name);
     if (a.is_liability) {
-      return h("tr", {}, name, h("td", { colspan: 3, class: "muted" },
-        `${fmtGBP(a.current_pence)} owed, held flat`));
+      return h("tr", {}, name, h("td", { colspan: 3, class: "muted" }, repaid(a)
+        ? `${fmtGBP(a.current_pence)} owed, paying ${fmtGBP(a.terms.monthly_payment_pence)} a month at ${a.terms.apr}% APR`
+        : `${fmtGBP(a.current_pence)} owed, held flat`));
     }
     const rate = h("input", { type: "number", step: "any", value: a.annual_rate,
       "aria-label": `${a.name} growth rate (%)` });
@@ -184,7 +188,7 @@ async function portfolioPage() {
 
   pending.push(load);   // queued after the chart, so the chart exists
   return [title,
-    card(null, h("p", { class: "muted" }, DISCLAIMER, " Credit card balances are held flat."),
+    card(null, h("p", { class: "muted" }, DISCLAIMER, " Debts with no monthly payment saved are held flat."),
       summary, note, chart,
       h("div", { class: "control" }, h("span", {}, "Years"), years, yearsText),
       h("div", { class: "toolbar" },
@@ -192,8 +196,8 @@ async function portfolioPage() {
         h("label", { class: "check" }, "Inflation (%)", inflation))),
     card("What if",
       h("div", { class: "control" }, h("span", {}, "Rate change (points)"), shift, shiftText),
-      assets.length ? h("form", { onsubmit: (event) => event.preventDefault() },
-        extraLabel, intoLabel, stopLabel) : h("p", { class: "muted" }, "Add an asset account to try more."),
+      targets.length ? h("form", { onsubmit: (event) => event.preventDefault() },
+        extraLabel, intoLabel, stopLabel) : h("p", { class: "muted" }, "Add an account to save into first."),
       h("p", { class: "muted" }, "What-ifs are not saved.")),
     card("Assumptions by account", h("div", { class: "scroll" }, h("table", {},
       h("tr", {}, h("th", {}, "Account"), h("th", {}, "Growth a year (%)"),

@@ -315,6 +315,11 @@ def _put_terms(conn, query, body, id):
     return {"ok": True}
 
 
+@route("GET", "/api/accounts/<id>/link-mortgage")
+def _get_link(conn, query, body, id):
+    return {"mortgage_id": accounts.linked_mortgage(conn, id)}
+
+
 @route("PUT", "/api/accounts/<id>/link-mortgage")
 def _link_mortgage(conn, query, body, id):
     accounts.link_mortgage(conn, id, _account_id(body.get("mortgage_id")))

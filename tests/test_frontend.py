@@ -63,6 +63,21 @@ class ScriptTests(unittest.TestCase):
                 expected.append(None)
         self.assertEqual(jsrun.run("amount.js", "%s.map(parsePence)" % json.dumps(texts)), expected)
 
+    def test_browser_unit_prices_match_the_server(self):
+        texts = ["65.432", "£0.0123", "1,234", "0", "1.5k", "2M", "-1", "abc", "", "1.2.3", "1e3",
+                 "1000000000000", "12.", "0.123456789"]
+        expected = []
+        for text in texts:
+            try:
+                expected.append(money.parse_unit_price(text))
+            except ValueError:
+                expected.append(None)
+        for got, want in zip(jsrun.run("amount.js", "%s.map(parseUnitPrice)" % json.dumps(texts)), expected):
+            if want is None:
+                self.assertIsNone(got)
+            else:
+                self.assertAlmostEqual(got, want, places=6)
+
     def test_providers(self):
         providers = jsrun.run("provider-list.js", "PROVIDERS")
         self.assertIn("Monzo", providers)

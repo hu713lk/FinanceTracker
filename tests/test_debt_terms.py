@@ -129,6 +129,7 @@ class TermsRouteTests(DebtCase):
                 self.assertEqual(self.call("PUT", path, bad)[0], 400)
         link = "/api/accounts/%d/link-mortgage" % home
         self.assertEqual(self.call("PUT", link, {"mortgage_id": mortgage})[0], 200)
+        self.assertEqual(self.call("GET", link), (200, {"mortgage_id": mortgage}))
         self.assertEqual(self.call("PUT", link, {"mortgage_id": card})[0], 400)
         self.assertEqual(self.call("PUT", link, {"mortgage_id": 999})[0], 404)
 

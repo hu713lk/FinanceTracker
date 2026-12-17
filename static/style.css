@@ -102,3 +102,8 @@ label.check { flex-direction: row; align-items: center; gap: var(--space-2); }
 label.check input[type="number"] { width: 90px; }
 .scroll { overflow-x: auto; }
 td input { width: 100%; min-width: 80px; }
+.checkin-row.price { padding-left: var(--space-4); }
+.actions button { margin: 2px; padding: 3px 8px; font-size: 0.85rem; }
+.holdings td { vertical-align: middle; }
+.chips .chip[aria-pressed="true"] { border-color: var(--accent); }
+.checkin-row .sum { text-align: right; }

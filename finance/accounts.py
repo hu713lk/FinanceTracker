@@ -95,6 +95,13 @@ def _latest(conn, account_id: int) -> int:
     return row["pence"] if row else 0
 
 
+def linked_mortgage(conn, property_id: int):
+    require(conn, "accounts", property_id)
+    row = conn.execute("SELECT mortgage_id FROM property_links WHERE property_id = ?",
+                       (property_id,)).fetchone()
+    return row["mortgage_id"] if row else None
+
+
 def link_mortgage(conn, property_id: int, mortgage_id: int) -> None:
     """A mortgage_id of None removes the link."""
     if require(conn, "accounts", property_id)["type"] != "property":

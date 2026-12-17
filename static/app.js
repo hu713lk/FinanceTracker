@@ -4,6 +4,7 @@ const TYPE_NAMES = {
   current_savings: "Current and savings", cash_isa: "Cash ISA",
   stocks_isa: "Stocks and shares ISA", lifetime_isa: "Lifetime ISA", pension: "Pension",
   stock_plan: "Stock plan", other_holding: "Other holding", credit_card: "Credit card",
+  loan: "Loan", mortgage: "Mortgage", property: "Property",
 };
 
 const view = document.getElementById("view");
@@ -28,7 +29,8 @@ async function api(method, path, body) {
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw Object.assign(new Error(data.error || "Something went wrong"), { fields: data.fields });
+    throw Object.assign(new Error(data.error || "Something went wrong"),
+      { fields: data.fields, priceFields: data.price_fields });
   }
   return data;
 }
@@ -236,7 +238,7 @@ async function dashboard() {
   hero.classList.add("hero");
   const tiles = h("div", { class: "tiles" }, hero,
     tile("Assets", data.assets_pence),
-    tile("Credit cards owed", data.liabilities_pence));
+    tile("Debts owed", data.liabilities_pence));
   const goals = await goalCard(data.net_pence, accounts.length > 0);
   if (!accounts.length) {
     return [heading, saved, tiles,
@@ -249,14 +251,14 @@ async function dashboard() {
     .filter(([type]) => type in data.by_type)
     .map(([type, name]) => {
       const pence = data.by_type[type];
-      const owed = type === "credit_card";
+      const owed = DEBT_TYPES.includes(type);
       return h("tr", {},
         h("td", {}, typeIcon(type), name, !owed && h("div", { class: "bar" },
           h("div", { style: `width:${Math.max(0, pence / total * 100)}%` }))),
         h("td", { class: "money" }, fmtGBP(owed ? -pence : pence)));
     }));
-  return [heading, saved, reminder(checkin.days_since_update, accounts), tiles, goals,
-    card("Net worth over time", history), card("By type", breakdown)];
+  return [heading, saved, reminder(checkin.days_since_update, accounts), tiles, await investmentsCard(),
+    propertiesCard(accounts), goals, card("Net worth over time", history), card("By type", breakdown)];
 }
 
 /* Accounts */
@@ -294,9 +296,10 @@ function accountRow(account) {
   return h("div", {},
     h("div", { class: "row" },
       h("span", {}, typeIcon(account.type), h("a", { href: `#/accounts/${account.id}` }, account.name), " ",
-        h("span", { class: "muted" }, account.provider)),
+        h("span", { class: "muted" }, account.provider), equityLine(account)),
       h("span", {}, h("strong", {}, fmtGBP(account.current_pence)), account.is_liability ? " owed " : " ",
-        h("button", { type: "button", onclick: toggle("balance", balanceForm) }, "Update balance"), " ",
+        account.has_holdings ? h("a", { href: `#/accounts/${account.id}` }, "Update prices")
+          : h("button", { type: "button", onclick: toggle("balance", balanceForm) }, "Update balance"), " ",
         h("button", { type: "button", onclick: toggle("edit", editForm) }, "Edit"))),
     extra);
 }
@@ -309,11 +312,11 @@ async function accountsPage() {
   });
   return [h("h1", {}, "Accounts"),
     accounts.length ? groups : h("p", { class: "muted" }, "No accounts yet. Add one below."),
-    card("Add account", guidedAdd())];
+    card("Add account", guidedAdd(accounts))];
 }
 
 /** Pick a type, then name, provider and opening balance in one step. */
-function guidedAdd() {
+function guidedAdd(accounts) {
   const box = h("div", {});
   const tiles = () => h("div", { class: "type-tiles" }, typeOptions.map(([type, name]) =>
     h("button", { type: "button", class: "type-tile", "aria-pressed": "false", onclick: () => details(type) },
@@ -323,13 +326,22 @@ function guidedAdd() {
     picker.children[typeOptions.findIndex(([t]) => t === type)].setAttribute("aria-pressed", "true");
     const [nameLabel, name] = field("Name", { required: true });
     const [providerLabel, provider] = field("Provider (optional)", { list: "providers", autocomplete: "off" });
-    const [amountLabel, amount] = field(
-      type === "credit_card" ? "Amount owed (£, optional)" : "Opening balance (£, optional)", {});
+    const debt = DEBT_TYPES.includes(type);
+    const [amountLabel, amount] = field(debt ? "Amount owed (£, optional)" : "Opening balance (£, optional)", {});
+    const terms = debt ? termsFields(type, null) : null;
+    const [mortgageLabel, mortgage] = type === "property"
+      ? select("Mortgage (optional)", mortgageOptions(accounts)) : [null, null];
     box.replaceChildren(picker, form(async () => {
-      await api("POST", "/api/accounts", { name: name.value, type, provider: provider.value,
+      const body = terms && terms.read();   // checked first, so a mistake adds nothing
+      const { id } = await api("POST", "/api/accounts", { name: name.value, type, provider: provider.value,
         opening_balance: amount.value, date: localISO(new Date()) });
       added = name.value.trim();
-    }, nameLabel, providerLabel, amountLabel, h("button", { class: "primary" }, "Add account"),
+      if (body) await api("PUT", `/api/accounts/${id}/terms`, body);
+      if (mortgage && mortgage.value) {
+        await api("PUT", `/api/accounts/${id}/link-mortgage`, { mortgage_id: mortgage.value });
+      }
+    }, nameLabel, providerLabel, amountLabel, terms && terms.labels, mortgageLabel,
+      h("button", { class: "primary" }, "Add account"),
       h("datalist", { id: "providers" }, PROVIDERS.map((p) => h("option", { value: p })))));
     name.focus();
   };
@@ -348,7 +360,7 @@ function guidedAdd() {
 
 /* Account detail and projection */
 
-const PROJECTABLE = ["cash_isa", "stocks_isa", "lifetime_isa", "pension", "stock_plan", "other_holding"];
+const PROJECTABLE = [...HOLDING_TYPES, "property"];
 
 function projectionPanel(account, assumed) {
   const inputs = {};
@@ -445,6 +457,9 @@ async function accountPage(id) {
     ? await api("GET", `/api/accounts/${account.id}/assumptions`) : null;
   return [h("h1", {}, account.name),
     card(TYPE_NAMES[account.type], accountRow(account)),
+    HOLDING_TYPES.includes(account.type) && await holdingsCard(account),
+    account.type === "property" && await propertyCard(account, accounts),
+    account.is_liability && debtCards(account),
     card("Balance history", history),
     assumed && projectionPanel(account, assumed)];
 }
@@ -548,7 +563,8 @@ async function settingsPage() {
   const [{ accounts }, deleted] = await Promise.all([api("GET", "/api/accounts"), api("GET", "/api/deleted")]);
   const removed = [...deleted.accounts.map((a) => ({ ...a, kind: "accounts", what: "Account" })),
     ...deleted.pots.map((p) => ({ ...p, kind: "pots", what: "Pot" })),
-    ...deleted.targets.map((t) => ({ ...t, kind: "targets", what: "Goal" }))];
+    ...deleted.targets.map((t) => ({ ...t, kind: "targets", what: "Goal" })),
+    ...deleted.holdings.map((t) => ({ ...t, kind: "holdings", what: "Holding" }))];
   const [accountLabel, account] = select("Account", accounts.map((a) => [a.id, a.name]));
   const [fileLabel, file] = field("CSV file", { type: "file", accept: ".csv,text/csv", required: true });
   const result = h("div", { "aria-live": "polite" });
@@ -573,14 +589,14 @@ async function settingsPage() {
       accounts.length ? importForm : h("p", {}, h("a", { href: "#/accounts" }, "Add an account first")),
       result),
     card("Recently deleted",
-      h("p", { class: "muted" }, "Deleted accounts, pots and goals are kept for 30 days."),
+      h("p", { class: "muted" }, "Deleted accounts, pots, goals and holdings are kept for 30 days."),
       removed.length ? removed.map((item) => h("div", { class: "row" },
         h("span", {}, `${item.what}: ${item.name}`, " ",
           h("span", { class: "muted" }, `deleted ${fmtDate(item.deleted_at)}`)),
         h("button", { type: "button", "aria-label": `Restore ${item.name}`,
           onclick: () => act(() => api("POST", `/api/${item.kind}/${item.id}/restore`)) }, "Restore")))
         : h("p", {}, "Nothing to restore.")),
-    card("Reset", h("p", {}, "Deletes every account, balance, contribution, pot and goal. Back up first."),
+    card("Reset", h("p", {}, "Deletes every account, balance, contribution, holding, pot and goal. Back up first."),
       form(async () => {
         await api("POST", "/api/reset", { confirm: confirmWord.value });
         document.getElementById("toasts").replaceChildren();
@@ -619,39 +635,71 @@ async function checkinPage() {
   const isOlder = (row) => row.last_date !== null && chosenDate() !== null && chosenDate() < row.last_date;
   const sign = (row) => (row.is_liability ? -1 : 1);
 
-  const items = rows.map((row) => {
-    const input = h("input", { autocomplete: "off", "aria-label": `${row.name} ${row.is_liability ? "amount owed" : "balance"}`,
-      value: row.last_pence === null ? "" : (row.last_pence / 100).toFixed(2) });
-    const change = h("span", { class: "change" });
+  /** One box to type in: an account's balance, or one holding's price. */
+  function entry(attrs) {
+    const input = h("input", { autocomplete: "off", inputmode: "decimal", ...attrs });
     const problem = h("span", { class: "warning problem" });
-    const el = h("div", { class: "checkin-row" },
-      h("div", {}, typeIcon(row.type), h("strong", {}, row.name),
-        h("div", { class: "muted" }, TYPE_NAMES[row.type], " · ", row.last_pence === null ? "No balance yet"
-          : `${fmtGBP(row.last_pence)}${row.is_liability ? " owed" : ""} on ${fmtDate(row.last_date)}`)),
-      input, change, problem);
-    const item = { row, input, change, problem, el, typed: false };
+    const box = { input, problem, typed: false };
     input.addEventListener("input", () => {
-      item.typed = true;
-      el.classList.remove("invalid");
+      box.typed = true;
+      input.closest(".checkin-row").classList.remove("invalid");
       input.removeAttribute("aria-invalid");
       problem.textContent = "";
       update();
     });
-    return item;
+    return box;
+  }
+
+  const items = rows.map((row) => {
+    const change = h("span", { class: "change" });
+    const heading = h("div", {}, typeIcon(row.type), h("strong", {}, row.name),
+      h("div", { class: "muted" }, TYPE_NAMES[row.type], " · ", row.last_pence === null ? "No balance yet"
+        : `${fmtGBP(row.last_pence)}${row.is_liability ? " owed" : ""} on ${fmtDate(row.last_date)}`));
+    if (!row.has_holdings) {
+      const box = entry({ "aria-label": `${row.name} ${row.is_liability ? "amount owed" : "balance"}`,
+        value: row.last_pence === null ? "" : (row.last_pence / 100).toFixed(2) });
+      return { row, change, boxes: [box], account: box,
+        el: h("div", { class: "checkin-row" }, heading, box.input, change, box.problem) };
+    }
+    const boxes = row.holdings.map((holding) => Object.assign(entry({
+      "aria-label": `${row.name}: price of ${holding.name}`,
+      value: holding.has_price ? priceText(holding.price_pence) : "" }), { holding }));
+    const sum = h("strong", { class: "sum" });
+    return { row, change, boxes, sum, el: h("div", { class: "checkin-account" },
+      h("div", { class: "checkin-row" }, heading, sum, change),
+      boxes.map((box) => h("div", { class: "checkin-row price" },
+        h("div", {}, box.holding.name, h("div", { class: "muted" },
+          `${unitsText(box.holding.units)} ${box.holding.unit_label}, price per unit (£)`)),
+        box.input, h("span", {}), box.problem))) };
   });
+
+  /** What the account will be worth, or null if the boxes cannot say yet. */
+  function entered({ account, boxes }) {
+    if (account) return account.input.value.trim() ? parsePence(account.input.value) : null;
+    let total = null;
+    for (const { input, holding } of boxes) {
+      const price = input.value.trim() ? parseUnitPrice(input.value)
+        : holding.has_price ? holding.price_pence : null;
+      if (price !== null) total = (total || 0) + Math.round(holding.units * price);
+    }
+    return total;
+  }
 
   function update() {
     let now = 0;
     let before = 0;
-    for (const { row, input, change } of items) {
+    for (const item of items) {
+      const { row, change, boxes, account, sum } = item;
       const last = row.last_pence || 0;
-      const blank = !input.value.trim();
-      const value = blank ? null : parsePence(input.value);
+      const value = entered(item);
+      const wrong = boxes.some(({ input }) => input.value.trim()
+        && (account ? parsePence : parseUnitPrice)(input.value) === null);
       before += sign(row) * last;
       now += sign(row) * (value === null || isOlder(row) ? last : value);
+      if (sum) sum.textContent = fmtGBP(value === null ? last : value);
       change.className = "change";
-      change.textContent = !blank && value === null ? "Check this amount" : "";
-      if (value !== null && row.last_pence !== null) {
+      change.textContent = wrong ? "Check this amount" : "";
+      if (!wrong && value !== null && row.last_pence !== null) {
         const difference = value - row.last_pence;
         change.textContent = difference ? signed(difference) : "No change";
         if (difference) change.classList.add(difference * sign(row) > 0 ? "good" : "bad");
@@ -662,7 +710,7 @@ async function checkinPage() {
   }
   date.addEventListener("input", update);
 
-  const inputs = [date, ...items.map((item) => item.input)];
+  const inputs = [date, ...items.flatMap((item) => item.boxes.map((box) => box.input))];
   inputs.forEach((input, i) => input.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();   // Enter moves on; only the button saves
@@ -674,20 +722,32 @@ async function checkinPage() {
   async function submit() {
     const day = parseDate(date.value);
     const balances = {};
-    for (const { row, input, typed } of items) {
-      // Untouched figures must not be written into the past.
-      if (input.value.trim() && (typed || !isOlder(row))) balances[row.account_id] = input.value;
+    const prices = {};
+    for (const { row, account, boxes } of items) {
+      for (const { input, typed, holding } of boxes) {
+        // Untouched figures must not be written into the past.
+        if (!input.value.trim() || (!typed && isOlder(row))) continue;
+        if (account) balances[row.account_id] = input.value;
+        else prices[holding.id] = input.value;
+      }
     }
-    if (!Object.keys(balances).length) throw new Error("Nothing to save. Enter at least one balance.");
+    if (!Object.keys(balances).length && !Object.keys(prices).length) {
+      throw new Error("Nothing to save. Enter at least one balance or price.");
+    }
     let result;
     try {
-      result = await api("POST", "/api/checkin", { date: day, balances });
+      result = await api("POST", "/api/checkin", { date: day, balances, prices });
     } catch (err) {
-      const bad = items.filter((item) => (err.fields || {})[item.row.account_id]);
-      for (const item of bad) {
-        item.el.classList.add("invalid");
-        item.input.setAttribute("aria-invalid", "true");
-        item.problem.textContent = err.fields[item.row.account_id];
+      const bad = [];
+      for (const { row, account, boxes } of items) {
+        for (const box of boxes) {
+          const message = account ? (err.fields || {})[row.account_id] : (err.priceFields || {})[box.holding.id];
+          if (!message) continue;
+          box.input.closest(".checkin-row").classList.add("invalid");
+          box.input.setAttribute("aria-invalid", "true");
+          box.problem.textContent = message;
+          bad.push(box);
+        }
       }
       if (bad.length) setTimeout(() => bad[0].input.select(), 0);   // typing replaces it
       throw err;
