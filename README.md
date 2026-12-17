@@ -52,6 +52,9 @@ who can use your computer account can read it.
 
 - **Check-in:** once a month, update every balance on one page. Press Enter to move down the
   list, then Save all. If any amount cannot be read, nothing is saved and the row is marked.
+- **Portfolio:** every account projected together, with what-ifs and an option to show the
+  figures in today's money. Credit card balances are held flat. These are not forecasts.
+- **Goals:** set a net worth and a date on the Dashboard to see whether you are on track.
 - Amounts can be typed short: `1.2k` is £1,200 and `2m` is £2,000,000.
 - Enter a new balance whenever you like. A second entry on the same date replaces the first.
 - Deleted an account or pot by mistake? Choose **Undo**, or restore it within 30 days from

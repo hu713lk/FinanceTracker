@@ -116,7 +116,7 @@ function graphic(markup) {
 const typeIcon = (type) => graphic(icon(type));
 
 /** A chart over {x, y} points with y in pence. */
-function lineChart(label, series, formatX) {
+function lineChart(label, series, formatX, mode = "index") {
   const canvas = h("canvas", { role: "img", "aria-label": label });
   const handle = { chart: null };
   // Without a minimum width a single point gets an axis spanning years.
@@ -129,15 +129,15 @@ function lineChart(label, series, formatX) {
       type: "line",
       data: {
         datasets: series.map((s) => ({
-          label: s.label, data: s.data, borderWidth: 2,
+          label: s.label, data: s.data, borderWidth: 2, borderDash: s.dash ? [6, 4] : [],
           pointRadius: s.data.length > 30 ? 0 : 4,
         })),
       },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
-        interaction: { mode: "index", intersect: false },
+        interaction: { mode, axis: "x", intersect: false },
         plugins: {
-          legend: { display: series.length > 1, labels: {} },
+          legend: { display: series.length > 1, labels: { usePointStyle: true, pointStyle: "line" } },
           tooltip: { callbacks: {
             title: (items) => formatX(items[0].parsed.x),
             label: (item) => `${item.dataset.label}: ${fmtGBP(item.parsed.y)}`,
@@ -160,6 +160,49 @@ function lineChart(label, series, formatX) {
 const DAY = 86400000;
 const datePoint = (iso, pence) => ({ x: Date.parse(iso) / DAY, y: pence });
 const dayLabel = (x) => fmtDate(new Date(Math.round(x) * DAY).toISOString().slice(0, 10));
+
+/* Chart periods */
+
+const PERIODS = [["1y", "1Y"], ["5y", "5Y"], ["all", "All"]];
+
+function savedPeriod() {
+  return sessionStorage.getItem("period") || "all";
+}
+
+/** A balance chart with 1Y, 5Y and All buttons. Only the chart redraws, not the page. */
+async function periodChart(title, label, load) {
+  const box = h("div", {});
+  let handle;
+  let latest = 0;
+  const buttons = PERIODS.map(([period, text]) => h("button", { type: "button",
+    "aria-pressed": String(period === savedPeriod()),
+    onclick: () => act(async () => {
+      const ticket = ++latest;
+      const points = await load(period);
+      if (ticket !== latest) return;
+      sessionStorage.setItem("period", period);
+      buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(PERIODS[i][0] === period)));
+      show(points, period);
+      pending.splice(0).forEach((draw) => draw());
+    }, false) }, text));
+  function show(points, period) {
+    if (handle && handle.chart) {
+      charts = charts.filter(({ chart }) => chart !== handle.chart);
+      handle.chart.destroy();
+    }
+    handle = null;
+    if (!points.length) {
+      box.replaceChildren(h("p", { class: "muted" },
+        period === "all" ? "Enter a balance to start the chart." : "No data for this period"));
+      return;
+    }
+    const [element, drawn] = lineChart(title, [{ label, colour: "--series-1", data: points }], dayLabel);
+    handle = drawn;
+    box.replaceChildren(element);
+  }
+  show(await load(savedPeriod()), savedPeriod());
+  return [h("div", { class: "periods", role: "group", "aria-label": "Time period" }, buttons), box];
+}
 
 /* Dashboard */
 
@@ -194,14 +237,13 @@ async function dashboard() {
   const tiles = h("div", { class: "tiles" }, hero,
     tile("Assets", data.assets_pence),
     tile("Credit cards owed", data.liabilities_pence));
+  const goals = await goalCard(data.net_pence, accounts.length > 0);
   if (!accounts.length) {
     return [heading, saved, tiles,
-      card("Nothing here yet", h("p", {}, h("a", { href: "#/accounts" }, "Add your first account")))];
+      card("Nothing here yet", h("p", {}, h("a", { href: "#/accounts" }, "Add your first account"))), goals];
   }
-  const history = data.history.length
-    ? lineChart("Net worth over time", [{ label: "Net worth", colour: "--series-1",
-        data: data.history.map((p) => datePoint(p.date, p.net_pence)) }], dayLabel)[0]
-    : h("p", { class: "muted" }, "Enter a balance to start the chart.");
+  const history = await periodChart("Net worth over time", "Net worth", async (period) =>
+    (await api("GET", `/api/networth?period=${period}`)).history.map((p) => datePoint(p.date, p.net_pence)));
   const total = Math.max(1, data.assets_pence);
   const breakdown = h("table", {}, Object.entries(TYPE_NAMES)
     .filter(([type]) => type in data.by_type)
@@ -213,7 +255,7 @@ async function dashboard() {
           h("div", { style: `width:${Math.max(0, pence / total * 100)}%` }))),
         h("td", { class: "money" }, fmtGBP(owed ? -pence : pence)));
     }));
-  return [heading, saved, reminder(checkin.days_since_update, accounts), tiles,
+  return [heading, saved, reminder(checkin.days_since_update, accounts), tiles, goals,
     card("Net worth over time", history), card("By type", breakdown)];
 }
 
@@ -308,7 +350,7 @@ function guidedAdd() {
 
 const PROJECTABLE = ["cash_isa", "stocks_isa", "lifetime_isa", "pension", "stock_plan", "other_holding"];
 
-function projectionPanel(account) {
+function projectionPanel(account, assumed) {
   const inputs = {};
   const control = (key, label, value, min, max, step) => {
     const number = h("input", { type: "number", value, min, max, step: "any", "aria-label": label });
@@ -365,15 +407,23 @@ function projectionPanel(account) {
     timer = setTimeout(load, 120);
   }
 
+  const savedNote = h("span", { class: "muted", role: "status" });
+  const saveButton = () => h("button", { type: "button", onclick: () => act(async () => {
+    savedNote.textContent = "";
+    if (!inputs.rate.value.trim()) throw new Error("Enter a growth rate");
+    await api("PUT", `/api/accounts/${account.id}/assumptions`,
+      { annual_rate: Number(inputs.rate.value), monthly_contribution: inputs.contribution.value || "0" });
+    savedNote.textContent = " Saved";
+  }, false) }, "Save as this account's assumptions");
   const panel = card("Projection",
     h("p", { class: "muted" }, "Assumptions, not a forecast. Low and high are 2% either side of your rate."),
     h("div", { class: "control" }, h("span", {}, "Starting balance (£)"), start),
-    control("rate", "Annual growth rate (%)", +(account.default_rate * 100).toFixed(2), -10, 15, 0.1),
-    control("contribution", "Monthly contribution (£)", 0, 0, 2000, 10),
+    control("rate", "Annual growth rate (%)", assumed.annual_rate, -10, 15, 0.1),
+    control("contribution", "Monthly contribution (£)", assumed.monthly_contribution_pence / 100, 0, 2000, 10),
     control("years", "Years", 10, 0, 60, 1),
     h("label", { style: "flex-direction:row;gap:8px" }, adjust, "Adjust for inflation"),
     control("inflation", "Inflation rate (%)", 2.5, 0, 15, 0.1),
-    note, results, chart);
+    note, results, chart, saveButton(), savedNote);
   pending.push(load);   // queued after the chart, so the chart exists
   return panel;
 }
@@ -384,16 +434,19 @@ async function accountPage(id) {
   if (!account) return [h("p", {}, "That account no longer exists. "), h("a", { href: "#/accounts" }, "Back to accounts")];
   const { snapshots } = await api("GET", `/api/accounts/${account.id}/snapshots`);
   const history = snapshots.length
-    ? [lineChart("Balance history", [{ label: "Balance", colour: "--series-1",
-        data: snapshots.map((s) => datePoint(s.date, s.pence)) }], dayLabel)[0],
+    ? [await periodChart("Balance history", "Balance", async (period) =>
+        (await api("GET", `/api/accounts/${account.id}/snapshots?period=${period}`))
+          .snapshots.map((s) => datePoint(s.date, s.pence))),
        h("details", {}, h("summary", {}, "Show as a table"), h("table", {},
          [...snapshots].reverse().map((s) => h("tr", {},
            h("td", {}, fmtDate(s.date)), h("td", { class: "money" }, fmtGBP(s.pence))))))]
     : h("p", { class: "muted" }, "No balances yet. Use Update balance above.");
+  const assumed = PROJECTABLE.includes(account.type)
+    ? await api("GET", `/api/accounts/${account.id}/assumptions`) : null;
   return [h("h1", {}, account.name),
     card(TYPE_NAMES[account.type], accountRow(account)),
     card("Balance history", history),
-    PROJECTABLE.includes(account.type) && projectionPanel(account)];
+    assumed && projectionPanel(account, assumed)];
 }
 
 /* ISA allowance */
@@ -494,7 +547,8 @@ async function readCsv(file) {
 async function settingsPage() {
   const [{ accounts }, deleted] = await Promise.all([api("GET", "/api/accounts"), api("GET", "/api/deleted")]);
   const removed = [...deleted.accounts.map((a) => ({ ...a, kind: "accounts", what: "Account" })),
-    ...deleted.pots.map((p) => ({ ...p, kind: "pots", what: "Pot" }))];
+    ...deleted.pots.map((p) => ({ ...p, kind: "pots", what: "Pot" })),
+    ...deleted.targets.map((t) => ({ ...t, kind: "targets", what: "Goal" }))];
   const [accountLabel, account] = select("Account", accounts.map((a) => [a.id, a.name]));
   const [fileLabel, file] = field("CSV file", { type: "file", accept: ".csv,text/csv", required: true });
   const result = h("div", { "aria-live": "polite" });
@@ -519,14 +573,14 @@ async function settingsPage() {
       accounts.length ? importForm : h("p", {}, h("a", { href: "#/accounts" }, "Add an account first")),
       result),
     card("Recently deleted",
-      h("p", { class: "muted" }, "Deleted accounts and pots are kept for 30 days."),
+      h("p", { class: "muted" }, "Deleted accounts, pots and goals are kept for 30 days."),
       removed.length ? removed.map((item) => h("div", { class: "row" },
         h("span", {}, `${item.what}: ${item.name}`, " ",
           h("span", { class: "muted" }, `deleted ${fmtDate(item.deleted_at)}`)),
         h("button", { type: "button", "aria-label": `Restore ${item.name}`,
           onclick: () => act(() => api("POST", `/api/${item.kind}/${item.id}/restore`)) }, "Restore")))
         : h("p", {}, "Nothing to restore.")),
-    card("Reset", h("p", {}, "Deletes every account, balance, contribution and pot. Back up first."),
+    card("Reset", h("p", {}, "Deletes every account, balance, contribution, pot and goal. Back up first."),
       form(async () => {
         await api("POST", "/api/reset", { confirm: confirmWord.value });
         document.getElementById("toasts").replaceChildren();
@@ -665,6 +719,7 @@ async function checkinPage() {
 const ROUTES = [
   [/^#\/checkin$/, checkinPage],
   [/^#\/$/, dashboard],
+  [/^#\/portfolio$/, portfolioPage],
   [/^#\/accounts$/, accountsPage],
   [/^#\/accounts\/(\d+)$/, accountPage],
   [/^#\/isa$/, isaPage],

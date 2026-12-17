@@ -1,0 +1,201 @@
+"use strict";
+
+/* Portfolio projection and goals. Uses the helpers in app.js, which loads after this file. */
+
+const DISCLAIMER = "Assumptions, not a forecast.";
+
+/** The same day `months` later, or that month's last day if it is shorter. */
+function addMonths(date, months) {
+  const last = new Date(date.getFullYear(), date.getMonth() + months + 1, 0).getDate();
+  return new Date(date.getFullYear(), date.getMonth() + months, Math.min(date.getDate(), last));
+}
+
+const monthYear = (date) => date.toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+
+/* Goals on the Dashboard */
+
+function goalRow(goal, status, netPence, hasAccounts) {
+  const percent = Math.max(0, Math.min(100, netPence / goal.amount_pence * 100));
+  const shown = Math.floor(percent);
+  let verdict;
+  if (status.on_track) {
+    verdict = h("strong", { class: "good" }, "On track");
+  } else if (!hasAccounts) {
+    verdict = h("span", {}, "Add an account to see whether you are on track.");
+  } else if (!status.reachable) {
+    verdict = h("strong", { class: "bad" },
+      `${fmtGBP(status.gap_pence)} behind. Saving more each month will not get there in time.`);
+  } else {
+    verdict = h("strong", { class: "bad" },
+      `${fmtGBP(status.gap_pence)} behind: add ${fmtGBP(status.required_extra_monthly_pence)} a month`);
+  }
+  return h("div", { class: "goal" },
+    h("div", { class: "ring-row" },
+      graphic(ring(percent, `${goal.name}: ${shown}% of the way`)),
+      h("div", {},
+        h("strong", {}, goal.name), h("span", { class: "percent goal-percent" }, ` ${shown}%`),
+        h("div", {}, `${fmtGBP(goal.amount_pence)} by ${fmtDate(goal.target_date)}`),
+        h("div", { class: "muted" }, `Projected then: ${fmtGBP(status.projected_pence)}`),
+        h("div", {}, verdict),
+        goal.target_date <= localISO(new Date()) && h("div", { class: "muted" },
+          "The target date is today or has passed, so this is worked out over 1 month."))),
+    h("button", { type: "button", class: "danger", "aria-label": `Delete goal ${goal.name}`,
+      onclick: () => act(async () => {
+        await api("DELETE", `/api/targets/${goal.id}`);
+        offerUndo(goal.name, `/api/targets/${goal.id}/restore`);
+      }) }, "Delete"));
+}
+
+function milestoneList(milestones, hasAccounts) {
+  return h("ul", { class: "milestones" }, milestones.map((m) => h("li", {},
+    h("strong", {}, fmtGBP(m.amount_pence).replace(/\.00$/, "")), " ",
+    m.reached ? h("span", { class: "good" }, "reached")
+      : h("span", { class: "muted" }, !hasAccounts ? "add an account to get a date"
+        : m.months_to_reach === null ? "not within 60 years"
+          : `about ${monthYear(addMonths(new Date(), m.months_to_reach))}`))));
+}
+
+async function goalCard(netPence, hasAccounts) {
+  const [{ targets }, { milestones }, settings] = await Promise.all([
+    api("GET", "/api/targets"), api("GET", "/api/milestones"), api("GET", "/api/settings")]);
+  const statuses = await Promise.all(targets.map((t) => api("GET", `/api/targets/${t.id}/status`)));
+  const [nameLabel, name] = field("Goal name", { required: true });
+  const [amountLabel, amount] = field("Amount (£)", { required: true, placeholder: "e.g. 100k" });
+  const [dateLabel, date] = field("By date", { required: true, placeholder: "DD/MM/YYYY" });
+  return card("Goals",
+    h("p", { class: "muted" }, DISCLAIMER, settings.real_terms ? " Shown in today's money." : ""),
+    targets.map((goal, i) => goalRow(goal, statuses[i], netPence, hasAccounts)),
+    h("details", { open: !targets.length }, h("summary", {}, "Set a goal"),
+      form(() => api("POST", "/api/targets",
+        { name: name.value, amount: amount.value, target_date: parseDate(date.value) }),
+        nameLabel, amountLabel, dateLabel, h("button", { class: "primary" }, "Set goal"))),
+    h("h3", {}, "Next milestones"), milestoneList(milestones, hasAccounts));
+}
+
+/* Portfolio screen */
+
+async function portfolioPage() {
+  const [settings, worth, first] = await Promise.all([
+    api("GET", "/api/settings"), api("GET", "/api/networth"), api("GET", "/api/portfolio?years=0")]);
+  const title = h("h1", {}, "Portfolio");
+  if (!first.assumptions.length) {
+    return [title, card("Nothing to project yet",
+      h("p", {}, h("a", { href: "#/accounts" }, "Add an account"), " to see where it could go."))];
+  }
+  const assets = first.assumptions.filter((a) => !a.is_liability);
+  const summary = h("p", { class: "percent", "aria-live": "polite" });
+  const note = h("p", { class: "warning", role: "alert" });
+  const lines = [
+    { label: "So far", colour: "--series-1", data: [{ x: 0, y: 0 }] },
+    { label: "Projected", colour: "--series-2", dash: true, data: [{ x: 0, y: 0 }] },
+  ];
+  const [chart, handle] = lineChart("Net worth so far and projected", lines,
+    (x) => monthYear(new Date(Math.round(x) * DAY)), "nearest");
+
+  const years = h("input", { type: "range", min: 0, max: 60, value: 20, "aria-label": "Years" });
+  const yearsText = h("output", {}, "20");
+  const real = h("input", { type: "checkbox", checked: settings.real_terms });
+  const inflation = h("input", { type: "number", min: 0, max: 20, step: "any",
+    value: settings.inflation, "aria-label": "Inflation (%)" });
+  const shift = h("input", { type: "range", min: -3, max: 3, step: 0.5, value: 0,
+    "aria-label": "Rate change (percentage points)" });
+  const shiftText = h("output", {}, "0");
+  const [extraLabel, extra] = field("Extra per month (£)", {});
+  const [intoLabel, into] = select("Into", assets.map((a) => [a.account_id, a.name]));
+  const [stopLabel, stop] = field("Stop contributions after (years)",
+    { type: "number", min: 0, max: 60, step: "any", placeholder: "never" });
+
+  let latest = 0;
+  let timer;
+  async function load() {
+    const ticket = ++latest;
+    const count = Number(years.value);
+    const query = new URLSearchParams({ years: count, rate_shift: shift.value, stop_after: stop.value });
+    const amount = extra.value.replace(/,/g, "").trim();
+    if (amount && assets.length) query.set("extra", `${into.value}:${amount}`);
+    try {
+      const [cash, today] = await Promise.all([0, 1].map((flag) =>
+        api("GET", `/api/portfolio?${query}&real=${flag}`)));
+      if (ticket !== latest || !handle.chart) return;
+      const now = new Date();
+      const nowX = datePoint(localISO(now), 0).x;
+      const past = worth.history.map((p) => datePoint(p.date, p.net_pence));
+      if (past.length && past[past.length - 1].x < nowX) past.push({ x: nowX, y: worth.net_pence });
+      const future = (real.checked ? today : cash).months.map((p) =>
+        datePoint(localISO(addMonths(now, p.month)), p.net_pence));
+      const { chart: drawn } = handle;
+      drawn.data.datasets[0].data = past;
+      drawn.data.datasets[1].data = future;
+      drawn.data.datasets.forEach((set) => { set.pointRadius = set.data.length > 30 ? 0 : 3; });
+      const xs = [...past, ...future].map((p) => p.x);
+      drawn.options.scales.x.min = Math.min(...xs);
+      drawn.options.scales.x.max = Math.max(Math.max(...xs), Math.min(...xs) + 1);
+      // About five dates across, however long the span.
+      drawn.options.scales.x.ticks.stepSize = Math.ceil((drawn.options.scales.x.max - drawn.options.scales.x.min) / 5);
+      drawn.update();
+      summary.textContent = `In ${count} ${count === 1 ? "year" : "years"}: ${fmtGBP(cash.end_pence)} ` +
+        `(${fmtGBP(today.end_pence)} in today's money)`;
+      note.textContent = "";
+    } catch (err) {
+      if (ticket !== latest) return;
+      note.textContent = err.message;
+      summary.textContent = "";
+    }
+  }
+  const update = () => { clearTimeout(timer); timer = setTimeout(load, 150); };
+  years.addEventListener("input", () => { yearsText.value = years.value; update(); });
+  shift.addEventListener("input", () => {
+    shiftText.value = (shift.value > 0 ? "+" : "") + shift.value;
+    update();
+  });
+  [extra, stop].forEach((input) => input.addEventListener("input", update));
+  into.addEventListener("change", update);
+  const remember = () => act(async () => {
+    if (!inflation.value.trim()) throw new Error("Enter an inflation rate");
+    await api("PUT", "/api/settings", { real_terms: real.checked, inflation: Number(inflation.value) });
+    await load();
+  }, false);
+  real.addEventListener("change", remember);
+  inflation.addEventListener("change", remember);
+
+  const rows = first.assumptions.map((a) => {
+    const name = h("td", {}, typeIcon(a.type), a.name);
+    if (a.is_liability) {
+      return h("tr", {}, name, h("td", { colspan: 3, class: "muted" },
+        `${fmtGBP(a.current_pence)} owed, held flat`));
+    }
+    const rate = h("input", { type: "number", step: "any", value: a.annual_rate,
+      "aria-label": `${a.name} growth rate (%)` });
+    const monthly = h("input", { value: (a.monthly_contribution_pence / 100).toFixed(2),
+      "aria-label": `${a.name} monthly contribution` });
+    const state = h("span", { class: "muted", role: "status" });
+    const store = () => act(async () => {
+      state.textContent = "";
+      if (!rate.value.trim()) throw new Error("Enter a growth rate");
+      await api("PUT", `/api/accounts/${a.account_id}/assumptions`,
+        { annual_rate: Number(rate.value), monthly_contribution: monthly.value });
+      state.textContent = "Saved";
+      await load();
+    }, false);
+    rate.addEventListener("change", store);
+    monthly.addEventListener("change", store);
+    return h("tr", {}, name, h("td", {}, rate), h("td", {}, monthly), h("td", {}, state));
+  });
+
+  pending.push(load);   // queued after the chart, so the chart exists
+  return [title,
+    card(null, h("p", { class: "muted" }, DISCLAIMER, " Credit card balances are held flat."),
+      summary, note, chart,
+      h("div", { class: "control" }, h("span", {}, "Years"), years, yearsText),
+      h("div", { class: "toolbar" },
+        h("label", { class: "check" }, real, "Show in today's money"),
+        h("label", { class: "check" }, "Inflation (%)", inflation))),
+    card("What if",
+      h("div", { class: "control" }, h("span", {}, "Rate change (points)"), shift, shiftText),
+      assets.length ? h("form", { onsubmit: (event) => event.preventDefault() },
+        extraLabel, intoLabel, stopLabel) : h("p", { class: "muted" }, "Add an asset account to try more."),
+      h("p", { class: "muted" }, "What-ifs are not saved.")),
+    card("Assumptions by account", h("div", { class: "scroll" }, h("table", {},
+      h("tr", {}, h("th", {}, "Account"), h("th", {}, "Growth a year (%)"),
+        h("th", {}, "Paid in a month (£)"), h("th", {})), rows)))];
+}

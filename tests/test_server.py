@@ -1,4 +1,5 @@
 import os
+import socket
 import unittest
 
 import server
@@ -29,6 +30,15 @@ class ServerTests(ServerCase):
         for path in ("/static/vendor/chart.umd.js", "/app.js", "/style.css"):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[0], 200)
+
+    def test_a_burst_of_requests_is_queued_not_refused(self):
+        # The dashboard asks for many things at once. Nothing is accepting here, so
+        # every connection has to fit in the listen queue.
+        busy = server.make_server(self.db_path, port=self.httpd.server_address[1] + 40)
+        self.addCleanup(busy.server_close)
+        for _ in range(30):
+            connection = socket.create_connection(busy.server_address, timeout=1)
+            self.addCleanup(connection.close)
 
     def test_unknown_api_route_is_404_json(self):
         status, body = self.json("/api/nope")

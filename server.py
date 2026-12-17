@@ -21,6 +21,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128  # the default of 5 refuses connections when a page loads
     # On Windows SO_REUSEADDR lets two servers share a port, so keep it off there.
     allow_reuse_address = os.name != "nt"
 
