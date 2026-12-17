@@ -9,6 +9,14 @@ TYPES = ("current_savings", "cash_isa", "stocks_isa", "lifetime_isa", "pension",
          "stock_plan", "other_holding", "credit_card", "loan", "mortgage", "property")
 
 
+HOLDING_TYPES = ("cash_isa", "stocks_isa", "lifetime_isa", "pension", "stock_plan", "other_holding")
+
+
+def _has_holdings(conn, account_id: int) -> bool:
+    return conn.execute("SELECT 1 FROM holdings WHERE account_id = ? AND deleted_at IS NULL LIMIT 1",
+                        (account_id,)).fetchone() is not None
+
+
 def _check_type(value):
     if value not in TYPES:
         raise ValueError("Choose an account type")
@@ -28,6 +36,8 @@ def create_account(conn, name: str, type: str, provider: str = "",
 
 def update_account(conn, account_id: int, name=None, type=None, provider=None) -> None:
     row = require(conn, "accounts", account_id)
+    if type is not None and type not in HOLDING_TYPES and _has_holdings(conn, account_id):
+        raise ValueError("Delete this account's holdings before changing it to that type")
     with conn:
         conn.execute(
             "UPDATE accounts SET name = ?, type = ?, provider = ? WHERE id = ?",
@@ -60,6 +70,8 @@ def list_accounts(conn) -> list:
             account["utilisation"] = debt.utilisation(conn, row["id"])
         if row["type"] == "property":
             account["equity"] = equity(conn, row["id"])
+        if _has_holdings(conn, row["id"]):
+            account["has_holdings"] = True
         result.append(account)
     return result
 

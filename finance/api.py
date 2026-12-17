@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, assumptions, checkin, csvio, debt, defaults, isa, portfolio, pots, projection, settings, targets
+from . import accounts, assumptions, checkin, csvio, debt, defaults, holdings, isa, portfolio, pots, projection, settings, targets
 from .money import parse_pence
 from .validate import NotFound, list_deleted
 
@@ -231,7 +231,12 @@ def _restore_pot(conn, query, body, id):
 
 @route("GET", "/api/deleted")
 def _deleted(conn, query, body):
-    return {kind: list_deleted(conn, kind) for kind in ("accounts", "pots", "targets")}
+    result = {kind: list_deleted(conn, kind) for kind in ("accounts", "pots", "targets", "holdings")}
+    # A holding can only come back while its account is there.
+    live = {row["id"] for row in conn.execute(
+        "SELECT h.id FROM holdings h JOIN accounts a ON a.id = h.account_id WHERE a.deleted_at IS NULL")}
+    result["holdings"] = [h for h in result["holdings"] if h["id"] in live]
+    return result
 
 
 @route("GET", "/api/settings")
@@ -323,6 +328,80 @@ def _payoff(conn, query, body, id):
     result = debt.payoff(balance, terms["apr"], terms["monthly_payment_pence"],
                          _optional_pence(query.get("extra")) or 0)
     return dict(result, balance_pence=balance, terms=_percent_terms(terms))
+
+
+def _count(value):
+    """A number of units, typed or sent as a number."""
+    if isinstance(value, str):
+        try:
+            return float(value.replace(",", ""))
+        except ValueError:
+            pass
+    elif type(value) in (int, float):
+        return value
+    raise ValueError("Enter a number of units")
+
+
+@route("GET", "/api/accounts/<id>/holdings")
+def _list_holdings(conn, query, body, id):
+    return {"holdings": holdings.list_for_account(conn, id)}
+
+
+@route("POST", "/api/accounts/<id>/holdings")
+def _create_holding(conn, query, body, id):
+    return {"id": holdings.create(
+        conn, id, body.get("name"), body.get("kind"), _count(body.get("units")),
+        parse_pence(body.get("cost")), body.get("unit_label"))}
+
+
+@route("PUT", "/api/holdings/<id>")
+def _update_holding(conn, query, body, id):
+    holdings.update(
+        conn, id, body.get("name"), body.get("kind"),
+        _count(body["units"]) if "units" in body else None,
+        parse_pence(body["cost"]) if "cost" in body else None, body.get("unit_label"))
+    return {"ok": True}
+
+
+@route("DELETE", "/api/holdings/<id>")
+def _delete_holding(conn, query, body, id):
+    holdings.delete(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/holdings/<id>/restore")
+def _restore_holding(conn, query, body, id):
+    holdings.restore(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/holdings/<id>/purchase")
+def _buy_holding(conn, query, body, id):
+    holdings.add_purchase(conn, id, _count(body.get("units")), parse_pence(body.get("cost")))
+    return {"ok": True}
+
+
+@route("POST", "/api/holdings/<id>/sell")
+def _sell_holding(conn, query, body, id):
+    holdings.sell(conn, id, _count(body.get("units")))
+    return {"ok": True}
+
+
+def _by_id(value) -> dict:
+    """JSON object keys are text; the ids are numbers."""
+    if not isinstance(value, dict):
+        raise ValueError("Enter some prices")
+    return {_account_id(key): item for key, item in value.items()}
+
+
+@route("POST", "/api/holdings/prices")
+def _record_prices(conn, query, body):
+    return holdings.record_prices(conn, body.get("date"), _by_id(body.get("prices")))
+
+
+@route("GET", "/api/holdings/summary")
+def _holdings_summary(conn, query, body):
+    return holdings.summary(conn)
 
 
 def _extra(text):
