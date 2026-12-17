@@ -1,7 +1,8 @@
 """Tiny JSON router. Handlers are called as handler(conn, query, body, **path_params)."""
+import datetime
 import re
 
-from . import accounts, projection
+from . import accounts, isa, projection
 from .money import parse_pence
 from .validate import NotFound
 
@@ -102,3 +103,15 @@ def _projection(conn, query, body):
         parse_pence(query.get("contribution", "0")),
         _number(query, "years", 10, int),
         _number(query, "inflation", 0) / 100)
+
+
+@route("POST", "/api/accounts/<id>/contributions")
+def _add_contribution(conn, query, body, id):
+    isa.add_contribution(conn, id, body.get("date"), parse_pence(body.get("amount")))
+    return {"ok": True}
+
+
+@route("GET", "/api/isa")
+def _isa(conn, query, body):
+    today = datetime.date.today().isoformat()
+    return isa.isa_summary(conn, query.get("tax_year") or isa.tax_year_label(today))
