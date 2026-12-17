@@ -41,7 +41,8 @@ def dispatch(conn, method: str, path: str, query: dict, body: dict):
                 result = handler(conn, query, body, **params)
             except checkin.CheckinError as err:
                 fields = {str(k): v for k, v in err.errors.items()}
-                return 400, {"error": str(err), "fields": fields}
+                price_fields = {str(k): v for k, v in err.price_errors.items()}
+                return 400, {"error": str(err), "fields": fields, "price_fields": price_fields}
             except ValueError as err:
                 return 400, {"error": str(err)}
             except NotFound as err:
@@ -263,7 +264,8 @@ def _post_checkin(conn, query, body):
     if not isinstance(balances, dict):
         raise ValueError("Enter some balances")
     return checkin.save(conn, body.get("date"),
-                        {_account_id(key): value for key, value in balances.items()})
+                        {_account_id(key): value for key, value in balances.items()},
+                        _by_id(body.get("prices", {})))
 
 
 @route("GET", "/api/presets")
