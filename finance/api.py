@@ -1,6 +1,10 @@
 """Tiny JSON router. Handlers are called as handler(conn, query, body, **path_params)."""
 import re
 
+from . import accounts
+from .money import parse_pence
+from .validate import NotFound
+
 _ROUTES = []
 
 
@@ -33,8 +37,8 @@ def dispatch(conn, method: str, path: str, query: dict, body: dict):
                 result = handler(conn, query, body, **params)
             except ValueError as err:
                 return 400, {"error": str(err)}
-            except LookupError as err:
-                return 404, {"error": str(err.args[0])}
+            except NotFound as err:
+                return 404, {"error": str(err)}
             return 200, result
     return 404, {"error": "Not found"}
 
@@ -42,3 +46,42 @@ def dispatch(conn, method: str, path: str, query: dict, body: dict):
 @route("GET", "/api/health")
 def _health(conn, query, body):
     return {"ok": True}
+
+
+@route("GET", "/api/accounts")
+def _list_accounts(conn, query, body):
+    return {"accounts": accounts.list_accounts(conn)}
+
+
+@route("POST", "/api/accounts")
+def _create_account(conn, query, body):
+    return {"id": accounts.create_account(
+        conn, body.get("name"), body.get("type"), body.get("provider", ""))}
+
+
+@route("PUT", "/api/accounts/<id>")
+def _update_account(conn, query, body, id):
+    accounts.update_account(conn, id, body.get("name"), body.get("type"), body.get("provider"))
+    return {"ok": True}
+
+
+@route("DELETE", "/api/accounts/<id>")
+def _delete_account(conn, query, body, id):
+    accounts.delete_account(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/accounts/<id>/snapshots")
+def _set_balance(conn, query, body, id):
+    accounts.set_balance(conn, id, body.get("date"), parse_pence(body.get("amount")))
+    return {"ok": True}
+
+
+@route("GET", "/api/accounts/<id>/snapshots")
+def _list_snapshots(conn, query, body, id):
+    return {"snapshots": accounts.list_snapshots(conn, id)}
+
+
+@route("GET", "/api/networth")
+def _net_worth(conn, query, body):
+    return dict(accounts.net_worth(conn), history=accounts.net_worth_history(conn))
