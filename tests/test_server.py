@@ -7,7 +7,7 @@ from helpers import ServerCase
 
 class ServerTests(ServerCase):
     def test_health(self):
-        self.assertEqual(self.json("/api/health"), (200, {"ok": True}))
+        self.assertEqual(self.json("/api/health"), (200, {"ok": True, "app": "finance-tracker"}))
 
     def test_bound_to_localhost_only(self):
         self.assertEqual(self.httpd.server_address[0], "127.0.0.1")

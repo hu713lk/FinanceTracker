@@ -46,7 +46,7 @@ def dispatch(conn, method: str, path: str, query: dict, body: dict):
 
 @route("GET", "/api/health")
 def _health(conn, query, body):
-    return {"ok": True}
+    return {"ok": True, "app": "finance-tracker"}
 
 
 @route("GET", "/api/accounts")

@@ -9,11 +9,9 @@ from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from finance import api, db
+from finance import api, db, paths
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-STATIC = os.path.realpath(os.path.join(ROOT, "static"))
-DB_PATH = os.path.join(ROOT, "data", "finance.db")
+STATIC = os.path.realpath(paths.resource_path("static"))
 MAX_BODY = 5 * 1024 * 1024
 # Windows registry entries can mislabel these, which stops browsers running them.
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -122,7 +120,7 @@ def make_server(db_path: str, port: int = 8765) -> ThreadingHTTPServer:
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    httpd = make_server(DB_PATH)
+    httpd = make_server(str(paths.data_dir() / "finance.db"))
     url = "http://127.0.0.1:%d/" % httpd.server_address[1]
     print("Finance tracker running at", url)
     print("Close this window (or press Ctrl+C) to stop.", flush=True)
