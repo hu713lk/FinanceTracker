@@ -1,5 +1,7 @@
 """Tiny JSON router. Handlers are called as handler(conn, query, body, **path_params)."""
 import datetime
+import hashlib
+import os
 import re
 
 from . import accounts, csvio, isa, pots, projection
@@ -47,6 +49,13 @@ def dispatch(conn, method: str, path: str, query: dict, body: dict):
 @route("GET", "/api/health")
 def _health(conn, query, body):
     return {"ok": True, "app": "finance-tracker"}
+
+
+@route("GET", "/api/instance")
+def _instance(conn, query, body):
+    folder = os.path.dirname(os.path.realpath(conn.execute("PRAGMA database_list").fetchone()["file"]))
+    return {"data": hashlib.sha256(
+        os.path.normcase(folder).encode("utf-8", "surrogatepass")).hexdigest()}
 
 
 @route("GET", "/api/accounts")
