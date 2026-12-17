@@ -1,7 +1,7 @@
 """Tiny JSON router. Handlers are called as handler(conn, query, body, **path_params)."""
 import re
 
-from . import accounts
+from . import accounts, projection
 from .money import parse_pence
 from .validate import NotFound
 
@@ -85,3 +85,20 @@ def _list_snapshots(conn, query, body, id):
 @route("GET", "/api/networth")
 def _net_worth(conn, query, body):
     return dict(accounts.net_worth(conn), history=accounts.net_worth_history(conn))
+
+
+def _number(query, key, default, kind=float):
+    try:
+        return kind(query.get(key, default))
+    except ValueError:
+        raise ValueError("Enter a number for %s" % key) from None
+
+
+@route("GET", "/api/projection")
+def _projection(conn, query, body):
+    return projection.scenarios(
+        parse_pence(query.get("balance", "0")),
+        _number(query, "rate", 0) / 100,
+        parse_pence(query.get("contribution", "0")),
+        _number(query, "years", 10, int),
+        _number(query, "inflation", 0) / 100)
