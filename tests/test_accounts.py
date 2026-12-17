@@ -96,5 +96,49 @@ class AccountRouteTests(DbCase):
         self.assertEqual(self.call("POST", "/api/accounts", {"name": "A", "type": ["x"]})[0], 400)
 
 
+
+
+class PeriodTests(DbCase):
+    def setUp(self):
+        super().setUp()
+        self.a = accounts.create_account(self.conn, "A", "current_savings")
+        for date, pence in [("2019-01-01", 100), ("2025-06-01", 200), ("2026-06-01", 300)]:
+            accounts.set_balance(self.conn, self.a, date, pence)
+
+    def test_period_start(self):
+        self.assertEqual(accounts.period_start("1y", "2026-12-17"), "2025-12-17")
+        self.assertEqual(accounts.period_start("5y", "2026-12-17"), "2021-12-17")
+        self.assertEqual(accounts.period_start("1y", "2028-02-29"), "2027-02-28")
+        self.assertIsNone(accounts.period_start("all", "2026-12-17"))
+        with self.assertRaises(ValueError):
+            accounts.period_start("2y", "2026-12-17")
+
+    def test_history_starts_at_the_carried_value(self):
+        self.assertEqual(accounts.net_worth_history(self.conn, "2025-12-17"), [
+            {"date": "2025-12-17", "net_pence": 200}, {"date": "2026-06-01", "net_pence": 300}])
+        self.assertEqual(accounts.list_snapshots(self.conn, self.a, "2025-12-17"), [
+            {"date": "2025-12-17", "pence": 200}, {"date": "2026-06-01", "pence": 300}])
+
+    def test_point_on_the_cutoff_is_not_doubled(self):
+        self.assertEqual([p["date"] for p in accounts.net_worth_history(self.conn, "2026-06-01")],
+                         ["2026-06-01"])
+
+    def test_nothing_in_range(self):
+        self.assertEqual(accounts.net_worth_history(self.conn, "2026-07-01"), [])
+        self.assertEqual(accounts.list_snapshots(self.conn, self.a, "2026-07-01"), [])
+
+    def test_routes(self):
+        def get(path, **query):
+            return api.dispatch(self.conn, "GET", path, query, {})
+
+        snapshots = "/api/accounts/%d/snapshots" % self.a
+        self.assertEqual(len(get("/api/networth")[1]["history"]), 3)
+        self.assertEqual(len(get("/api/networth", period="all")[1]["history"]), 3)
+        self.assertEqual(len(get(snapshots)[1]["snapshots"]), 3)
+        self.assertLess(len(get("/api/networth", period="1y")[1]["history"]), 3)
+        self.assertEqual(get("/api/networth", period="2y")[0], 400)
+        self.assertEqual(get(snapshots, period="x")[0], 400)
+
+
 if __name__ == "__main__":
     unittest.main()

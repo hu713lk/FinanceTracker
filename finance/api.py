@@ -97,14 +97,18 @@ def _set_balance(conn, query, body, id):
     return {"ok": True}
 
 
+def _period(query):
+    return accounts.period_start(query.get("period", "all"), datetime.date.today().isoformat())
+
+
 @route("GET", "/api/accounts/<id>/snapshots")
 def _list_snapshots(conn, query, body, id):
-    return {"snapshots": accounts.list_snapshots(conn, id)}
+    return {"snapshots": accounts.list_snapshots(conn, id, _period(query))}
 
 
 @route("GET", "/api/networth")
 def _net_worth(conn, query, body):
-    return dict(accounts.net_worth(conn), history=accounts.net_worth_history(conn))
+    return dict(accounts.net_worth(conn), history=accounts.net_worth_history(conn, _period(query)))
 
 
 def _number(query, key, default, kind=float):

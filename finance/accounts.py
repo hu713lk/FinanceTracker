@@ -75,11 +75,35 @@ def set_balance(conn, account_id: int, date: str, pence: int) -> None:
         upsert_balance(conn, account_id, date, pence)
 
 
-def list_snapshots(conn, account_id: int) -> list:
+def period_start(period: str, today: str):
+    """The earliest date a chart period shows, or None for everything."""
+    if period == "all":
+        return None
+    years = {"1y": 1, "5y": 5}.get(period)
+    if years is None:
+        raise ValueError("Choose 1y, 5y or all")
+    end = datetime.date.fromisoformat(today)
+    if (end.month, end.day) == (2, 29):
+        end = end.replace(day=28)
+    return end.replace(year=end.year - years).isoformat()
+
+
+def _since(points: list, since) -> list:
+    """Points from `since`, led by the value carried forward to it."""
+    if since is None:
+        return points
+    inside = [p for p in points if p["date"] >= since]
+    before = [p for p in points if p["date"] < since]
+    if inside and before and inside[0]["date"] > since:
+        inside.insert(0, dict(before[-1], date=since))
+    return inside
+
+
+def list_snapshots(conn, account_id: int, since: str = None) -> list:
     require(conn, "accounts", account_id)
     rows = conn.execute(
         "SELECT date, pence FROM snapshots WHERE account_id = ? ORDER BY date", (account_id,))
-    return [dict(row) for row in rows]
+    return _since([dict(row) for row in rows], since)
 
 
 def net_worth(conn) -> dict:
@@ -96,7 +120,7 @@ def net_worth(conn) -> dict:
             "net_pence": assets - liabilities, "by_type": by_type}
 
 
-def net_worth_history(conn) -> list:
+def net_worth_history(conn, since: str = None) -> list:
     rows = conn.execute("""
         SELECT s.date, s.account_id, s.pence, a.type FROM snapshots s
         JOIN accounts a ON a.id = s.account_id
@@ -109,4 +133,4 @@ def net_worth_history(conn) -> list:
         total += value - latest.get(row["account_id"], 0)
         latest[row["account_id"]] = value
         history[row["date"]] = total
-    return [{"date": date, "net_pence": pence} for date, pence in history.items()]
+    return _since([{"date": date, "net_pence": pence} for date, pence in history.items()], since)
