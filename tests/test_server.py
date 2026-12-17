@@ -21,6 +21,15 @@ class ServerTests(ServerCase):
         self.addCleanup(second.server_close)
         self.assertGreater(second.server_address[1], first)
 
+    def test_serves_the_app_and_vendored_chart_library(self):
+        status, headers, raw = self.request("/")
+        self.assertEqual(status, 200)
+        self.assertTrue(headers["Content-Type"].startswith("text/html"))
+        self.assertIn(b"app.js", raw)
+        for path in ("/static/vendor/chart.umd.js", "/app.js", "/style.css"):
+            with self.subTest(path=path):
+                self.assertEqual(self.request(path)[0], 200)
+
     def test_unknown_api_route_is_404_json(self):
         status, body = self.json("/api/nope")
         self.assertEqual(status, 404)
