@@ -1,5 +1,7 @@
 import sqlite3
 
+from . import migrate
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,3 +44,4 @@ def connect(path: str) -> sqlite3.Connection:
 def init(conn: sqlite3.Connection) -> None:
     conn.executescript(_SCHEMA)
     conn.commit()
+    migrate.upgrade(conn)

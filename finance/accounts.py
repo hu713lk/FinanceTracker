@@ -1,6 +1,6 @@
 import datetime
 
-from .validate import check_date, clean_name, require
+from .validate import check_date, clean_name, require, set_deleted
 
 TYPES = ("current_savings", "cash_isa", "stocks_isa", "lifetime_isa", "pension",
          "stock_plan", "other_holding", "credit_card")
@@ -31,10 +31,12 @@ def update_account(conn, account_id: int, name=None, type=None, provider=None) -
              account_id))
 
 
-def delete_account(conn, account_id: int) -> None:
-    require(conn, "accounts", account_id)
-    with conn:
-        conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+def delete_account(conn, account_id: int, today: str = None) -> None:
+    set_deleted(conn, "accounts", account_id, today or datetime.date.today().isoformat())
+
+
+def restore_account(conn, account_id: int) -> None:
+    set_deleted(conn, "accounts", account_id, None)
 
 
 def list_accounts(conn) -> list:
@@ -42,7 +44,7 @@ def list_accounts(conn) -> list:
         SELECT a.id, a.name, a.type, a.provider,
                COALESCE((SELECT pence FROM snapshots s WHERE s.account_id = a.id
                          ORDER BY date DESC LIMIT 1), 0) AS current_pence
-        FROM accounts a ORDER BY a.name COLLATE NOCASE, a.id""")
+        FROM accounts a WHERE a.deleted_at IS NULL ORDER BY a.name COLLATE NOCASE, a.id""")
     return [dict(row, is_liability=row["type"] == LIABILITY) for row in rows]
 
 
@@ -82,7 +84,8 @@ def net_worth(conn) -> dict:
 def net_worth_history(conn) -> list:
     rows = conn.execute("""
         SELECT s.date, s.account_id, s.pence, a.type FROM snapshots s
-        JOIN accounts a ON a.id = s.account_id ORDER BY s.date""")
+        JOIN accounts a ON a.id = s.account_id
+        WHERE a.deleted_at IS NULL ORDER BY s.date""")
     latest = {}
     history = {}
     total = 0

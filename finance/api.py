@@ -6,7 +6,7 @@ import re
 
 from . import accounts, csvio, isa, pots, projection
 from .money import parse_pence
-from .validate import NotFound
+from .validate import NotFound, list_deleted
 
 _ROUTES = []
 
@@ -193,3 +193,37 @@ def _reset(conn, query, body):
         raise ValueError("Type RESET to confirm")
     csvio.reset(conn)
     return {"ok": True}
+
+
+@route("POST", "/api/accounts/<id>/restore")
+def _restore_account(conn, query, body, id):
+    accounts.restore_account(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/pots/<id>/restore")
+def _restore_pot(conn, query, body, id):
+    pots.restore_pot(conn, id)
+    return {"ok": True}
+
+
+@route("GET", "/api/deleted")
+def _deleted(conn, query, body):
+    return {"accounts": list_deleted(conn, "accounts"), "pots": list_deleted(conn, "pots")}
+
+
+@route("GET", "/api/settings")
+def _get_settings(conn, query, body):
+    row = conn.execute("SELECT value FROM settings WHERE key = 'theme'").fetchone()
+    return {"theme": row["value"] if row else "dark"}
+
+
+@route("PUT", "/api/settings")
+def _put_settings(conn, query, body):
+    theme = body.get("theme")
+    if theme not in ("dark", "light"):
+        raise ValueError("Choose the dark or light theme")
+    with conn:
+        conn.execute("INSERT INTO settings (key, value) VALUES ('theme', ?) "
+                     "ON CONFLICT (key) DO UPDATE SET value = excluded.value", (theme,))
+    return {"theme": theme}

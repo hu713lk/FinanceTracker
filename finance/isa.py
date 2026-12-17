@@ -37,7 +37,7 @@ def isa_summary(conn, tax_year: str) -> dict:
         SELECT a.id AS account_id, a.name, COALESCE(SUM(c.pence), 0) AS used_pence
         FROM accounts a
         LEFT JOIN contributions c ON c.account_id = a.id AND c.date BETWEEN ? AND ?
-        WHERE a.type IN (%s)
+        WHERE a.type IN (%s) AND a.deleted_at IS NULL
         GROUP BY a.id ORDER BY a.name COLLATE NOCASE, a.id""" % marks,
                         ("%d-04-06" % start, "%d-04-05" % (start + 1)) + ISA_TYPES)
     by_account = [dict(row) for row in rows]

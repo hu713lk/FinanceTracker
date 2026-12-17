@@ -1,4 +1,5 @@
 """Local finance tracker server. Listens on 127.0.0.1 only."""
+import datetime
 import json
 import mimetypes
 import os
@@ -9,7 +10,7 @@ from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from finance import api, db, paths
+from finance import api, db, migrate, paths
 
 STATIC = os.path.realpath(paths.resource_path("static"))
 MAX_BODY = 5 * 1024 * 1024
@@ -108,6 +109,7 @@ def make_server(db_path: str, port: int = 8765) -> ThreadingHTTPServer:
     os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
     with closing(db.connect(db_path)) as conn:
         db.init(conn)
+        migrate.purge_deleted(conn, datetime.date.today().isoformat())
     for candidate in range(port, port + 21):
         try:
             httpd = Server(("127.0.0.1", candidate), Handler)

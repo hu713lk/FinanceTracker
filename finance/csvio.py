@@ -72,7 +72,8 @@ def export_csv(conn) -> str:
     writer.writerow(EXPORT_HEADER)
     rows = conn.execute("""
         SELECT a.name, a.type, s.date, s.pence FROM snapshots s
-        JOIN accounts a ON a.id = s.account_id ORDER BY a.name, a.id, s.date""")
+        JOIN accounts a ON a.id = s.account_id
+        WHERE a.deleted_at IS NULL ORDER BY a.name, a.id, s.date""")
     for row in rows:
         pounds, pennies = divmod(abs(row["pence"]), 100)
         sign = "-" if row["pence"] < 0 else ""
