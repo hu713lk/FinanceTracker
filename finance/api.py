@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, assumptions, checkin, csvio, defaults, isa, portfolio, pots, projection, settings
+from . import accounts, assumptions, checkin, csvio, defaults, isa, portfolio, pots, projection, settings, targets
 from .money import parse_pence
 from .validate import NotFound, list_deleted
 
@@ -219,7 +219,7 @@ def _restore_pot(conn, query, body, id):
 
 @route("GET", "/api/deleted")
 def _deleted(conn, query, body):
-    return {"accounts": list_deleted(conn, "accounts"), "pots": list_deleted(conn, "pots")}
+    return {kind: list_deleted(conn, kind) for kind in ("accounts", "pots", "targets")}
 
 
 @route("GET", "/api/settings")
@@ -309,3 +309,43 @@ def _portfolio(conn, query, body):
             "annual_rate": round(saved["annual_rate"] * 100, 4),
             "monthly_contribution_pence": saved["monthly_contribution_pence"]})
     return result
+
+
+def _goal_inflation(conn):
+    """Goals follow the "today's money" setting."""
+    saved = settings.get(conn)
+    return saved["inflation"] / 100 if saved["real_terms"] else 0.0
+
+
+@route("GET", "/api/targets")
+def _list_targets(conn, query, body):
+    return {"targets": targets.list(conn)}
+
+
+@route("POST", "/api/targets")
+def _create_target(conn, query, body):
+    return {"id": targets.create(
+        conn, body.get("name"), parse_pence(body.get("amount")), body.get("target_date"))}
+
+
+@route("DELETE", "/api/targets/<id>")
+def _delete_target(conn, query, body, id):
+    targets.delete(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/targets/<id>/restore")
+def _restore_target(conn, query, body, id):
+    targets.restore(conn, id)
+    return {"ok": True}
+
+
+@route("GET", "/api/targets/<id>/status")
+def _target_status(conn, query, body, id):
+    return targets.status(conn, id, datetime.date.today().isoformat(), _goal_inflation(conn))
+
+
+@route("GET", "/api/milestones")
+def _milestones(conn, query, body):
+    today = datetime.date.today().isoformat()
+    return {"milestones": targets.milestones(conn, today, _goal_inflation(conn))}

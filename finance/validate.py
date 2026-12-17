@@ -2,6 +2,12 @@ import datetime
 import re
 
 
+def whole_months(start: str, end: str) -> int:
+    """Complete months from one ISO date to another; negative if end is earlier."""
+    a, b = datetime.date.fromisoformat(start), datetime.date.fromisoformat(end)
+    return (b.year - a.year) * 12 + b.month - a.month - (b.day < a.day)
+
+
 class NotFound(LookupError):
     pass
 

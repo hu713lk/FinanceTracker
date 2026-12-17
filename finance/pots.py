@@ -1,17 +1,14 @@
 """Savings goals. A pot is a label on money, never a transfer."""
 import datetime
 
-from .validate import check_date, clean_name, require, set_deleted
+from .validate import check_date, clean_name, require, set_deleted, whole_months
 
 
 def monthly_needed(target_pence: int, saved_pence: int, today: str, target_date: str) -> int:
     remaining = target_pence - saved_pence
     if remaining <= 0:
         return 0
-    start = datetime.date.fromisoformat(today)
-    end = datetime.date.fromisoformat(target_date)
-    months = (end.year - start.year) * 12 + end.month - start.month - (end.day < start.day)
-    return -(-remaining // max(1, months))
+    return -(-remaining // max(1, whole_months(today, target_date)))
 
 
 def _check_target(pence: int) -> int:
