@@ -239,11 +239,228 @@ async function accountsPage() {
       nameLabel, typeLabel, providerLabel, h("button", { class: "primary" }, "Add account")))];
 }
 
+/* Account detail and projection */
+
+const PROJECTABLE = ["cash_isa", "stocks_isa", "lifetime_isa", "pension", "stock_plan", "other_holding"];
+
+function projectionPanel(account) {
+  const inputs = {};
+  const control = (key, label, value, min, max, step) => {
+    const number = h("input", { type: "number", value, min, max, step: "any", "aria-label": label });
+    const slider = h("input", { type: "range", min, max, step, value, "aria-label": `${label} slider` });
+    slider.addEventListener("input", () => { number.value = slider.value; update(); });
+    number.addEventListener("input", () => { slider.value = number.value; update(); });
+    inputs[key] = number;
+    return h("div", { class: "control" }, h("span", {}, label), slider, number);
+  };
+  const start = h("input", { inputmode: "decimal", value: (account.current_pence / 100).toFixed(2), oninput: () => update() });
+  const adjust = h("input", { type: "checkbox", onchange: () => update() });
+  const results = h("p", { "aria-live": "polite" });
+  const note = h("p", { class: "warning", role: "alert" });
+  const names = [["low", "Low", "--series-2"], ["base", "Base", "--series-1"], ["high", "High", "--series-3"]];
+  const empty = names.map(([, label, colourName]) => ({ label, colour: colourName, data: [{ x: 0, y: 0 }] }));
+  const monthLabel = (month) => `Year ${+(month / 12).toFixed(1)}`;
+  const [chart, handle] = lineChart("Projected value, low, base and high", empty, monthLabel);
+  let latest = 0;
+  let timer;
+
+  async function load() {
+    const ticket = ++latest;
+    const query = new URLSearchParams({
+      balance: start.value, rate: inputs.rate.value, contribution: inputs.contribution.value || "0",
+      years: inputs.years.value, inflation: adjust.checked ? inputs.inflation.value : "0",
+    });
+    try {
+      const data = await api("GET", `/api/projection?${query}`);
+      if (ticket !== latest || !handle.chart) return;
+      const months = data.base.length - 1;
+      names.forEach(([key], i) => {
+        handle.chart.data.datasets[i].data = data[key].map((p) => ({ x: p.month, y: p.balance_pence }));
+        handle.chart.data.datasets[i].pointRadius = 0;
+      });
+      handle.chart.options.scales.x.min = 0;
+      handle.chart.options.scales.x.max = Math.max(1, months);
+      handle.chart.options.scales.x.ticks.stepSize = 12 * Math.max(1, Math.ceil(months / 72));
+      handle.chart.update();
+      const rate = Number(inputs.rate.value);
+      results.textContent = `After ${months / 12} years: ` + names.map(([key, label]) => {
+        const shift = key === "low" ? -2 : key === "high" ? 2 : 0;
+        const used = Math.min(100, Math.max(-99, rate + shift));
+        return `${label} (${+used.toFixed(2)}%) ${fmtGBP(data[key][months].balance_pence)}`;
+      }).join(" · ") + (adjust.checked ? " in today's money" : "");
+      note.textContent = "";
+    } catch (err) {
+      if (ticket !== latest) return;
+      note.textContent = err.message;
+      results.textContent = "";
+    }
+  }
+  function update() {
+    clearTimeout(timer);
+    timer = setTimeout(load, 120);
+  }
+
+  const panel = card("Projection",
+    h("p", { class: "muted" }, "Assumptions, not a forecast. Low and high are 2% either side of your rate."),
+    h("div", { class: "control" }, h("span", {}, "Starting balance (£)"), start),
+    control("rate", "Annual growth rate (%)", 5, -10, 15, 0.1),
+    control("contribution", "Monthly contribution (£)", 0, 0, 2000, 10),
+    control("years", "Years", 10, 0, 60, 1),
+    h("label", { style: "flex-direction:row;gap:8px" }, adjust, "Adjust for inflation"),
+    control("inflation", "Inflation rate (%)", 2.5, 0, 15, 0.1),
+    note, results, chart);
+  pending.push(load);   // queued after the chart, so the chart exists
+  return panel;
+}
+
+async function accountPage(id) {
+  const { accounts } = await api("GET", "/api/accounts");
+  const account = accounts.find((a) => a.id === Number(id));
+  if (!account) return [h("p", {}, "That account no longer exists. "), h("a", { href: "#/accounts" }, "Back to accounts")];
+  const { snapshots } = await api("GET", `/api/accounts/${account.id}/snapshots`);
+  const history = snapshots.length
+    ? [lineChart("Balance history", [{ label: "Balance", colour: "--series-1",
+        data: snapshots.map((s) => datePoint(s.date, s.pence)) }], dayLabel)[0],
+       h("details", {}, h("summary", {}, "Show as a table"), h("table", {},
+         [...snapshots].reverse().map((s) => h("tr", {},
+           h("td", {}, fmtDate(s.date)), h("td", { class: "money" }, fmtGBP(s.pence))))))]
+    : h("p", { class: "muted" }, "No balances yet. Use Update balance above.");
+  return [h("h1", {}, account.name),
+    card(TYPE_NAMES[account.type], accountRow(account)),
+    card("Balance history", history),
+    PROJECTABLE.includes(account.type) && projectionPanel(account)];
+}
+
+/* ISA allowance */
+
+async function isaPage() {
+  const data = await api("GET", "/api/isa");
+  const percent = Math.min(100, data.used_pence / data.allowance_pence * 100);
+  const summary = card(`Tax year ${data.tax_year}`,
+    h("p", { class: "figure" }, fmtGBP(data.used_pence)),
+    h("p", { class: "muted" }, `used of ${fmtGBP(data.allowance_pence)}. ${fmtGBP(data.remaining_pence)} remaining.`),
+    h("div", { class: data.over_allowance ? "bar over" : "bar", role: "progressbar",
+               "aria-valuenow": Math.round(percent), "aria-valuemin": 0, "aria-valuemax": 100 },
+      h("div", { style: `width:${percent}%` })),
+    data.over_allowance && h("p", { class: "warning" },
+      `Warning: you are ${fmtGBP(data.used_pence - data.allowance_pence)} over the ISA allowance.`));
+  if (!data.by_account.length) {
+    return [h("h1", {}, "ISA allowance"), summary, card("No ISA accounts yet",
+      h("p", {}, h("a", { href: "#/accounts" }, "Add a Cash, Stocks and shares or Lifetime ISA")))];
+  }
+  const [accountLabel, account] = select("ISA account", data.by_account.map((a) => [a.account_id, a.name]));
+  const [dateLabel, date] = field("Date", { value: todayText(), required: true });
+  const [amountLabel, amount] = field("Amount (£)", { inputmode: "decimal", required: true });
+  return [h("h1", {}, "ISA allowance"), summary,
+    card("By account", h("table", {}, data.by_account.map((a) => h("tr", {},
+      h("td", {}, a.name), h("td", { class: "money" }, fmtGBP(a.used_pence)))))),
+    card("Add contribution",
+      form(() => api("POST", `/api/accounts/${account.value}/contributions`,
+        { date: parseDate(date.value), amount: amount.value }),
+        accountLabel, dateLabel, amountLabel, h("button", { class: "primary" }, "Add contribution")),
+      h("p", { class: "muted" }, "To correct a mistake, add the same amount with a minus sign."))];
+}
+
+/* Pots */
+
+function potCard(pot, accounts) {
+  const [amountLabel, amount] = field("Amount (£)", { inputmode: "decimal", required: true });
+  const move = (sign) => act(() => {
+    const value = amount.value.replace(/^\s*-/, "");
+    return api("POST", `/api/pots/${pot.id}/add`, { amount: sign + value });
+  });
+  const linked = accounts.find((a) => a.id === pot.account_id);
+  const [nameLabel, name] = field("Name", { value: pot.name, required: true });
+  const [targetLabel, target] = field("Target (£)", { value: (pot.target_pence / 100).toFixed(2), required: true });
+  const [dateLabel, date] = field("Target date", { value: fmtDate(pot.target_date), required: true });
+  const [linkLabel, link] = select("Earmarked in", accountOptions(accounts), pot.account_id || "");
+  return card(pot.name,
+    h("p", {}, `${fmtGBP(pot.saved_pence)} of ${fmtGBP(pot.target_pence)} (${pot.percent}%) by ${fmtDate(pot.target_date)}`,
+      linked ? ` · in ${linked.name}` : ""),
+    h("div", { class: "bar" }, h("div", { style: `width:${pot.percent}%` })),
+    h("p", {}, pot.saved_pence >= pot.target_pence ? "Target reached."
+      : h("strong", {}, `${fmtGBP(pot.monthly_needed_pence)} per month needed`)),
+    form(() => api("POST", `/api/pots/${pot.id}/add`, { amount: amount.value.replace(/^\s*-/, "") }),
+      amountLabel, h("button", { class: "primary" }, "Add"),
+      h("button", { type: "button", onclick: () => move("-") }, "Withdraw")),
+    h("details", {}, h("summary", {}, "Edit or delete"),
+      form(() => api("PUT", `/api/pots/${pot.id}`, {
+        name: name.value, target: target.value, target_date: parseDate(date.value), account_id: link.value }),
+        nameLabel, targetLabel, dateLabel, linkLabel, h("button", {}, "Save"),
+        h("button", { type: "button", class: "danger", onclick: () => {
+          if (confirm(`Delete the pot "${pot.name}"?`)) act(() => api("DELETE", `/api/pots/${pot.id}`));
+        } }, "Delete pot"))));
+}
+
+const accountOptions = (accounts) => [["", "Not linked"],
+  ...accounts.filter((a) => !a.is_liability).map((a) => [a.id, a.name])];
+
+async function potsPage() {
+  const [{ pots }, { accounts }] = await Promise.all([api("GET", "/api/pots"), api("GET", "/api/accounts")]);
+  const [nameLabel, name] = field("Name", { required: true });
+  const [targetLabel, target] = field("Target (£)", { inputmode: "decimal", required: true });
+  const [dateLabel, date] = field("Target date", { placeholder: "DD/MM/YYYY", required: true });
+  const [linkLabel, link] = select("Earmarked in (optional)", accountOptions(accounts));
+  return [h("h1", {}, "Pots"),
+    h("p", { class: "muted" }, "Pots are goals. They label money you already have and never move it."),
+    pots.length ? pots.map((pot) => potCard(pot, accounts)) : h("p", {}, "No pots yet. Create your first one below."),
+    card("New pot", form(() => api("POST", "/api/pots", {
+      name: name.value, target: target.value, target_date: parseDate(date.value), account_id: link.value }),
+      nameLabel, targetLabel, dateLabel, linkLabel, h("button", { class: "primary" }, "Create pot")))];
+}
+
+/* Settings */
+
+async function readCsv(file) {
+  const bytes = await file.arrayBuffer();
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (err) {
+    return new TextDecoder("windows-1252").decode(bytes);   // Excel and many banks
+  }
+}
+
+async function settingsPage() {
+  const { accounts } = await api("GET", "/api/accounts");
+  const [accountLabel, account] = select("Account", accounts.map((a) => [a.id, a.name]));
+  const [fileLabel, file] = field("CSV file", { type: "file", accept: ".csv,text/csv", required: true });
+  const result = h("div", { "aria-live": "polite" });
+  const importForm = h("form", { onsubmit: (event) => {
+    event.preventDefault();
+    act(async () => {
+      result.replaceChildren();
+      const data = await api("POST", `/api/accounts/${account.value}/import`, { csv: await readCsv(file.files[0]) });
+      result.replaceChildren(
+        h("p", {}, `Imported ${data.imported} ${data.imported === 1 ? "balance" : "balances"}.`),
+        h("ul", {}, data.errors.map((e) => h("li", { class: "warning" }, `Line ${e.line}: ${e.message}`))));
+    }, false);
+  } }, accountLabel, fileLabel, h("button", { class: "primary" }, "Import"));
+  const [confirmLabel, confirmWord] = field("Type RESET to confirm", { autocomplete: "off" });
+  return [h("h1", {}, "Settings"),
+    card("Your data",
+      h("p", {}, "Everything is stored in data/finance.db inside the app folder. Nothing is sent anywhere."),
+      h("p", {}, h("a", { href: "/api/backup", download: "finance-backup.db" }, "Back up database")),
+      h("p", {}, h("a", { href: "/api/export.csv", download: "finance-export.csv" }, "Export balances as CSV"))),
+    card("Import balances from CSV",
+      h("p", { class: "muted" }, "Needs a date column and a balance (or amount) column."),
+      accounts.length ? importForm : h("p", {}, h("a", { href: "#/accounts" }, "Add an account first")),
+      result),
+    card("Reset", h("p", {}, "Deletes every account, balance, contribution and pot. Back up first."),
+      form(async () => {
+        await api("POST", "/api/reset", { confirm: confirmWord.value });
+        location.hash = "#/";
+      }, confirmLabel, h("button", { class: "danger" }, "Delete everything")))];
+}
+
 /* Router */
 
 const ROUTES = [
   [/^#\/$/, dashboard],
   [/^#\/accounts$/, accountsPage],
+  [/^#\/accounts\/(\d+)$/, accountPage],
+  [/^#\/isa$/, isaPage],
+  [/^#\/pots$/, potsPage],
+  [/^#\/settings$/, settingsPage],
 ];
 
 async function render() {
