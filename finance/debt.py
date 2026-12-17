@@ -37,3 +37,26 @@ def utilisation(conn, account_id: int):
     last = conn.execute("SELECT pence FROM snapshots WHERE account_id = ? ORDER BY date DESC LIMIT 1",
                         (account_id,)).fetchone()
     return (last["pence"] if last else 0) / terms["credit_limit_pence"]
+
+
+MAX_MONTHS = 600
+
+
+def payoff(balance_pence: int, apr: float, monthly_payment_pence: int,
+           extra_monthly_pence: int = 0) -> dict:
+    """Month by month with interest at apr / 12, an estimate of how a UK APR behaves."""
+    if not 0 <= apr <= 1 or monthly_payment_pence < 0 or extra_monthly_pence < 0:
+        raise ValueError("APR must be 0% to 100% and payments cannot be negative")
+    balance = max(0, balance_pence)
+    payment = monthly_payment_pence + extra_monthly_pence
+    clears = payment > round(balance * apr / 12)
+    interest_total = month = 0
+    series = [{"month": 0, "balance_pence": balance}]
+    while balance and month < MAX_MONTHS:
+        month += 1
+        interest = round(balance * apr / 12)
+        interest_total += interest
+        balance = max(0, balance + interest - payment)
+        series.append({"month": month, "balance_pence": balance})
+    return {"months": month if clears and not balance else (0 if balance_pence <= 0 else None),
+            "total_interest_pence": interest_total, "series": series}

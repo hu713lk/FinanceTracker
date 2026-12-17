@@ -52,7 +52,7 @@ def status(conn, target_id: int, today: str, inflation: float = 0.0) -> dict:
         return result
 
     # Extra saving goes into the largest asset account.
-    assets = [a for a in list_accounts(conn) if not a["is_liability"]]
+    assets = [a for a in list_accounts(conn) if not a["is_liability"] and a["type"] != "property"]
     if assets:
         into = max(assets, key=lambda a: a["current_pence"])["id"]
     if not assets or projected({into: MAX_EXTRA_PENCE}) < amount:

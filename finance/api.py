@@ -314,6 +314,17 @@ def _link_mortgage(conn, query, body, id):
     return {"ok": True}
 
 
+@route("GET", "/api/accounts/<id>/payoff")
+def _payoff(conn, query, body, id):
+    terms = debt.get_terms(conn, id)
+    if not terms or not terms["monthly_payment_pence"]:
+        raise ValueError("Save the APR and monthly payment first")
+    balance = next((a["current_pence"] for a in accounts.list_accounts(conn) if a["id"] == id), 0)
+    result = debt.payoff(balance, terms["apr"], terms["monthly_payment_pence"],
+                         _optional_pence(query.get("extra")) or 0)
+    return dict(result, balance_pence=balance, terms=_percent_terms(terms))
+
+
 def _extra(text):
     """"3:250,7:100" -> {3: 25000, 7: 10000}"""
     result = {}
@@ -349,6 +360,8 @@ def _portfolio(conn, query, body):
             "is_liability": account["is_liability"], "current_pence": account["current_pence"],
             "annual_rate": round(saved["annual_rate"] * 100, 4),
             "monthly_contribution_pence": saved["monthly_contribution_pence"]})
+        if account["is_liability"]:
+            result["assumptions"][-1]["terms"] = _percent_terms(account["terms"])
     return result
 
 
