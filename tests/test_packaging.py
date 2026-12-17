@@ -14,7 +14,7 @@ class PackagingTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.src = os.path.join(tmp.name, "src")
-        shutil.copytree(ROOT, self.src, ignore=shutil.ignore_patterns(".git", "data", "dist", ".superpowers"))
+        shutil.copytree(ROOT, self.src, ignore=shutil.ignore_patterns(".git", "data", "dist", "build", ".venv", ".superpowers"))
         private = ["data/finance.db", "static/finance-backup.db", "finance/__pycache__/x.pyc",
                    "finance-export.csv", "finance-backup.db", "my-design.md", "docs/plan.md", ".git/config"]
         for name in private:
