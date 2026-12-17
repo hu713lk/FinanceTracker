@@ -4,7 +4,7 @@ import hashlib
 import os
 import re
 
-from . import accounts, checkin, csvio, defaults, isa, pots, projection
+from . import accounts, assumptions, checkin, csvio, defaults, isa, pots, projection, settings
 from .money import parse_pence
 from .validate import NotFound, list_deleted
 
@@ -223,19 +223,13 @@ def _deleted(conn, query, body):
 
 @route("GET", "/api/settings")
 def _get_settings(conn, query, body):
-    row = conn.execute("SELECT value FROM settings WHERE key = 'theme'").fetchone()
-    return {"theme": row["value"] if row else "dark"}
+    return settings.get(conn)
 
 
 @route("PUT", "/api/settings")
 def _put_settings(conn, query, body):
-    theme = body.get("theme")
-    if theme not in ("dark", "light"):
-        raise ValueError("Choose the dark or light theme")
-    with conn:
-        conn.execute("INSERT INTO settings (key, value) VALUES ('theme', ?) "
-                     "ON CONFLICT (key) DO UPDATE SET value = excluded.value", (theme,))
-    return {"theme": theme}
+    settings.update(conn, body)
+    return settings.get(conn)
 
 
 @route("GET", "/api/checkin")
@@ -257,3 +251,22 @@ def _post_checkin(conn, query, body):
 @route("GET", "/api/presets")
 def _presets(conn, query, body):
     return {"pots": defaults.POT_PRESETS}
+
+
+def _rate_percent(value):
+    if type(value) not in (int, float):
+        raise ValueError("Enter a growth rate")
+    return value / 100
+
+
+@route("GET", "/api/accounts/<id>/assumptions")
+def _get_assumptions(conn, query, body, id):
+    saved = assumptions.get(conn, id)
+    return dict(saved, annual_rate=round(saved["annual_rate"] * 100, 4))
+
+
+@route("PUT", "/api/accounts/<id>/assumptions")
+def _put_assumptions(conn, query, body, id):
+    assumptions.set(conn, id, _rate_percent(body.get("annual_rate")),
+                    parse_pence(body.get("monthly_contribution")))
+    return {"ok": True}

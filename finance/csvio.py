@@ -92,5 +92,5 @@ def backup_bytes(db_path: str) -> bytes:
 
 def reset(conn) -> None:
     with conn:
-        for table in ("pots", "contributions", "snapshots", "accounts"):
+        for table in ("targets", "pots", "contributions", "snapshots", "accounts"):
             conn.execute("DELETE FROM %s" % table)

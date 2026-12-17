@@ -26,7 +26,7 @@ class UpgradeTests(unittest.TestCase):
                 conn.executescript(db._SCHEMA + OLD_ROWS)
                 self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 0)
                 db.init(conn)
-                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], migrate.VERSION)
                 self.assertEqual(accounts.list_accounts(conn)[0]["current_pence"], 500)
                 self.assertEqual(isa.isa_summary(conn, "2026/27")["used_pence"], 100)
                 pot = pots.list_pots(conn, "2026-12-17")[0]
@@ -83,13 +83,13 @@ class SoftDeleteTests(DbCase):
             self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0], 0)
 
     def test_settings(self):
-        self.assertEqual(self.call("GET", "/api/settings"), (200, {"theme": "dark"}))
+        self.assertEqual(self.call("GET", "/api/settings")[1]["theme"], "dark")
         for bad in ({"theme": "pink"}, {"theme": ["dark"]}, {}):
             self.assertEqual(self.call("PUT", "/api/settings", bad)[0], 400)
         self.assertEqual(self.call("PUT", "/api/settings", {"theme": "light"})[0], 200)
-        self.assertEqual(self.call("GET", "/api/settings")[1], {"theme": "light"})
+        self.assertEqual(self.call("GET", "/api/settings")[1]["theme"], "light")
         self.call("POST", "/api/reset", {"confirm": "RESET"})
-        self.assertEqual(self.call("GET", "/api/settings")[1], {"theme": "light"})
+        self.assertEqual(self.call("GET", "/api/settings")[1]["theme"], "light")
 
 
 class SettingsPersistTests(unittest.TestCase):

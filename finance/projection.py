@@ -7,7 +7,8 @@ MAX_YEARS = 60
 
 
 def project(balance_pence: int, annual_rate: float, monthly_contribution_pence: int,
-            years: int, inflation: float = 0.0) -> list:
+            years: int, inflation: float = 0.0,
+            stop_contributions_after_month: int = None) -> list:
     # Chained comparisons are False for NaN, so it is rejected too.
     if not MIN_RATE <= annual_rate <= MAX_RATE:
         raise ValueError("Growth rate must be between -99% and 100%")
@@ -18,7 +19,8 @@ def project(balance_pence: int, annual_rate: float, monthly_contribution_pence: 
     points = []
     for month in range(months + 1):
         if month:
-            balance = balance * (1 + annual_rate / 12) + monthly_contribution_pence
+            paying = stop_contributions_after_month is None or month <= stop_contributions_after_month
+            balance = balance * (1 + annual_rate / 12) + (monthly_contribution_pence if paying else 0)
         value = balance / (1 + inflation) ** (month / 12) if inflation > 0 else balance
         points.append({"month": month, "balance_pence": round(value)})
     return points
