@@ -2,7 +2,7 @@
 import datetime
 import re
 
-from . import accounts, isa, projection
+from . import accounts, isa, pots, projection
 from .money import parse_pence
 from .validate import NotFound
 
@@ -115,3 +115,46 @@ def _add_contribution(conn, query, body, id):
 def _isa(conn, query, body):
     today = datetime.date.today().isoformat()
     return isa.isa_summary(conn, query.get("tax_year") or isa.tax_year_label(today))
+
+
+def _account_id(value):
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool) or not re.fullmatch(r"[0-9]{1,15}", str(value)):
+        raise ValueError("Choose an account")
+    return int(value)
+
+
+@route("GET", "/api/pots")
+def _list_pots(conn, query, body):
+    return {"pots": pots.list_pots(conn, datetime.date.today().isoformat())}
+
+
+@route("POST", "/api/pots")
+def _create_pot(conn, query, body):
+    return {"id": pots.create_pot(
+        conn, body.get("name"), parse_pence(body.get("target")), body.get("target_date"),
+        _account_id(body.get("account_id")))}
+
+
+@route("PUT", "/api/pots/<id>")
+def _update_pot(conn, query, body, id):
+    changes = {key: body[key] for key in ("name", "target_date") if key in body}
+    if "target" in body:
+        changes["target_pence"] = parse_pence(body["target"])
+    if "account_id" in body:
+        changes["account_id"] = _account_id(body["account_id"])
+    pots.update_pot(conn, id, **changes)
+    return {"ok": True}
+
+
+@route("DELETE", "/api/pots/<id>")
+def _delete_pot(conn, query, body, id):
+    pots.delete_pot(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/pots/<id>/add")
+def _add_to_pot(conn, query, body, id):
+    pots.add_to_pot(conn, id, parse_pence(body.get("amount")))
+    return {"ok": True}
