@@ -1,3 +1,5 @@
+import datetime
+
 from .validate import check_date, clean_name, require
 
 TYPES = ("current_savings", "cash_isa", "stocks_isa", "lifetime_isa", "pension",
@@ -46,11 +48,14 @@ def list_accounts(conn) -> list:
 
 def set_balance(conn, account_id: int, date: str, pence: int) -> None:
     require(conn, "accounts", account_id)
+    # There is no way to delete one balance, and a future one would stay "current".
+    if check_date(date) > datetime.date.today().isoformat():
+        raise ValueError("A balance date cannot be in the future")
     with conn:
         conn.execute(
             "INSERT INTO snapshots (account_id, date, pence) VALUES (?, ?, ?) "
             "ON CONFLICT (account_id, date) DO UPDATE SET pence = excluded.pence",
-            (account_id, check_date(date), pence))
+            (account_id, date, pence))
 
 
 def list_snapshots(conn, account_id: int) -> list:

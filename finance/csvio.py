@@ -30,6 +30,7 @@ def import_balances(conn, account_id: int, csv_text: str) -> dict:
         raise ValueError("Choose a CSV file")
     imported = 0
     errors = []
+    good = []
     reader = csv.reader(io.StringIO(csv_text.lstrip("\ufeff"), newline=""))
     try:
         header = [cell.strip().lower() for cell in next(reader, [])]
@@ -47,12 +48,21 @@ def import_balances(conn, account_id: int, csv_text: str) -> dict:
                     raise ValueError("Row belongs to a different account")
                 if len(row) <= max(date_at, value_at):
                     raise ValueError("Row is missing columns")
-                set_balance(conn, account_id, _parse_date(row[date_at]), parse_pence(row[value_at]))
-                imported += 1
+                good.append((reader.line_num, _parse_date(row[date_at]), parse_pence(row[value_at])))
             except ValueError as err:
                 errors.append({"line": reader.line_num, "message": str(err)})
     except csv.Error:
         errors.append({"line": reader.line_num, "message": "Could not read the file from this line"})
+    # The last row for a date wins. Many banks list newest first, so turn those around.
+    if good and good[0][1] > good[-1][1]:
+        good.reverse()
+    for line, date, pence in good:
+        try:
+            set_balance(conn, account_id, date, pence)
+            imported += 1
+        except ValueError as err:
+            errors.append({"line": line, "message": str(err)})
+    errors.sort(key=lambda error: error["line"])
     return {"imported": imported, "errors": errors}
 
 

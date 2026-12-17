@@ -28,6 +28,17 @@ class ImportTests(DbCase):
         self.assertEqual(result["imported"], 1)
         self.assertEqual([e["line"] for e in result["errors"]], [2, 4, 5])
 
+    def test_newest_first_file_keeps_the_end_of_day_balance(self):
+        text = "date,balance\n02/12/2026,300\n02/12/2026,200\n01/12/2026,100\nabc,1\n"
+        result = csvio.import_balances(self.conn, self.account, text)
+        self.assertEqual(self.snapshots(), [("2026-12-01", 10000), ("2026-12-02", 30000)])
+        self.assertEqual([e["line"] for e in result["errors"]], [5])
+
+    def test_oldest_first_file_keeps_the_end_of_day_balance(self):
+        text = "date,balance\n01/12/2026,100\n02/12/2026,200\n02/12/2026,300\n"
+        csvio.import_balances(self.conn, self.account, text)
+        self.assertEqual(self.snapshots(), [("2026-12-01", 10000), ("2026-12-02", 30000)])
+
     def test_balance_column_preferred_over_amount(self):
         csvio.import_balances(self.conn, self.account, "date,amount,balance\n2026-12-01,-3,97\n")
         self.assertEqual(self.snapshots(), [("2026-12-01", 9700)])

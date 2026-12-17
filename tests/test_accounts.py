@@ -1,3 +1,4 @@
+import datetime
 import unittest
 
 from base import DbCase
@@ -47,6 +48,13 @@ class AccountTests(DbCase):
             {"date": "2026-02-01", "net_pence": 700},
             {"date": "2026-03-01", "net_pence": 1700},
         ])
+
+    def test_future_balance_is_refused(self):
+        a = accounts.create_account(self.conn, "A", "current_savings")
+        today = datetime.date.today()
+        accounts.set_balance(self.conn, a, today.isoformat(), 1)
+        with self.assertRaisesRegex(ValueError, "future"):
+            accounts.set_balance(self.conn, a, (today + datetime.timedelta(days=1)).isoformat(), 2)
 
     def test_rejects_bad_values(self):
         with self.assertRaises(ValueError):
