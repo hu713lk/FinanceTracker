@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, allocation, assumptions, checkin, csvio, debt, defaults, holdings, isa, notes, pension, portfolio, pots, projection, recurring, reminders, retirement, settings, targets
+from . import accounts, allocation, assumptions, checkin, csvio, debt, defaults, holdings, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, retirement, settings, targets, version
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -54,6 +54,11 @@ def dispatch(conn, method: str, path: str, query: dict, body: dict):
 @route("GET", "/api/health")
 def _health(conn, query, body):
     return {"ok": True, "app": "finance-tracker"}
+
+
+@route("GET", "/api/version")
+def _version(conn, query, body):
+    return {"app_version": version.VERSION, "schema_version": migrate.current_version(conn)}
 
 
 @route("GET", "/api/instance")

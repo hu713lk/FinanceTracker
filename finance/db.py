@@ -1,3 +1,5 @@
+import os
+import shutil
 import sqlite3
 
 from . import migrate
@@ -45,3 +47,28 @@ def init(conn: sqlite3.Connection) -> None:
     conn.executescript(_SCHEMA)
     conn.commit()
     migrate.upgrade(conn)
+
+
+def open_database(path: str, warnings: list = None) -> sqlite3.Connection:
+    """Opens or creates the database, backing up an older one before upgrading it.
+
+    A backup that cannot be made is reported in `warnings` rather than stopping the app.
+    """
+    existed = os.path.isfile(path) and os.path.getsize(path) > 0
+    conn = connect(path)
+    try:
+        before = migrate.current_version(conn)
+        if existed and before < migrate.LATEST:
+            folder = os.path.join(os.path.dirname(os.path.abspath(path)), "backups")
+            try:
+                os.makedirs(folder, exist_ok=True)
+                shutil.copyfile(path, os.path.join(
+                    folder, "pre-upgrade-v%d-to-v%d.db" % (before, migrate.LATEST)))
+            except OSError:
+                if warnings is not None:
+                    warnings.append("Could not make a backup before updating your data.")
+        init(conn)
+    except BaseException:
+        conn.close()
+        raise
+    return conn

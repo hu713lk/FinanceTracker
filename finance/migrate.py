@@ -1,7 +1,8 @@
 """In-place schema upgrades, tracked with PRAGMA user_version."""
 import datetime
 
-VERSION = 4
+LATEST = 4
+VERSION = LATEST
 
 _STEPS = {
     1: ("ALTER TABLE accounts ADD COLUMN deleted_at TEXT NULL",
@@ -44,17 +45,18 @@ _STEPS = {
 }
 
 
-def _version(conn) -> int:
+def current_version(conn) -> int:
     return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
-def upgrade(conn) -> None:
-    if _version(conn) >= VERSION:
+def upgrade(conn, target_version: int = None) -> None:
+    target = LATEST if target_version is None else target_version
+    if current_version(conn) >= target:
         return
     # Lock first, so two copies starting together cannot both apply a step.
     conn.execute("BEGIN IMMEDIATE")
     try:
-        for version in range(_version(conn) + 1, VERSION + 1):
+        for version in range(current_version(conn) + 1, target + 1):
             for statement in _STEPS[version]:
                 conn.execute(statement)
             conn.execute("PRAGMA user_version = %d" % version)

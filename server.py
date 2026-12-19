@@ -108,8 +108,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(db_path: str, port: int = 8765) -> ThreadingHTTPServer:
     os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
-    with closing(db.connect(db_path)) as conn:
-        db.init(conn)
+    warnings = []
+    with closing(db.open_database(db_path, warnings)) as conn:
         migrate.purge_deleted(conn, datetime.date.today().isoformat())
         recurring.apply_due(conn, datetime.date.today().isoformat())
     for candidate in range(port, port + 21):
@@ -118,6 +118,7 @@ def make_server(db_path: str, port: int = 8765) -> ThreadingHTTPServer:
         except OSError:
             continue
         httpd.db_path = db_path
+        httpd.warning = " ".join(warnings) or None
         return httpd
     raise OSError("No free port between %d and %d" % (port, port + 20))
 
