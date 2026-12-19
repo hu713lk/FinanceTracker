@@ -2,7 +2,7 @@
 from .money import parse_pence
 
 DEFAULTS = {"theme": "dark", "inflation": 2.5, "real_terms": False,
-            "pension_annual_allowance_pence": 6_000_000}
+            "pension_annual_allowance_pence": 6_000_000, "sample_mode": False}
 
 
 def _check(key: str, value):
@@ -33,6 +33,8 @@ def get(conn) -> dict:
         elif key == "inflation":
             result[key] = float(text)
         elif key == "real_terms":
+            result[key] = text == "1"
+        elif key == "sample_mode":  # set by loading or leaving sample data only
             result[key] = text == "1"
         elif key == "pension_annual_allowance_pence":
             result[key] = int(text)

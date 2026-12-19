@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, retirement, settings, targets, version
+from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, retirement, sample, settings, targets, version
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -248,6 +248,18 @@ def _reset(conn, query, body):
     if body.get("confirm") != "RESET":
         raise ValueError("Type RESET to confirm")
     csvio.reset(conn)
+    return {"ok": True}
+
+
+@route("POST", "/api/sample/load")
+def _load_sample(conn, query, body):
+    sample.load(conn, datetime.date.today().isoformat())
+    return {"ok": True}
+
+
+@route("POST", "/api/sample/exit")
+def _exit_sample(conn, query, body):
+    sample.exit(conn)
     return {"ok": True}
 
 
