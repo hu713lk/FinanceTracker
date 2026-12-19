@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, retirement, sample, settings, targets, version
+from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, report, retirement, sample, settings, targets, version
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -87,6 +87,11 @@ def _download_backup(conn, query, body, name):
             return Raw("application/octet-stream", handle.read(), name)
     except OSError:
         raise NotFound("That backup no longer exists")
+
+
+@route("GET", "/api/report")
+def _report(conn, query, body):
+    return report.from_query(conn, query, datetime.date.today().isoformat())
 
 
 @route("GET", "/api/instance")

@@ -181,6 +181,24 @@ def net_worth(conn) -> dict:
             "net_pence": assets - liabilities, "by_type": by_type}
 
 
+def balances_at(conn, date: str) -> dict:
+    """{account id: (name, type, pence)} from each live account's latest balance by then."""
+    rows = conn.execute("""
+        SELECT a.id, a.name, a.type, s.pence FROM accounts a
+        JOIN snapshots s ON s.account_id = a.id
+         AND s.date = (SELECT MAX(date) FROM snapshots WHERE account_id = a.id AND date <= ?)
+        WHERE a.deleted_at IS NULL ORDER BY a.name COLLATE NOCASE, a.id""", (date,))
+    return {row["id"]: (row["name"], row["type"], row["pence"]) for row in rows}
+
+
+def net_worth_at(conn, date: str) -> dict:
+    by_type = {}
+    for name, kind, pence in balances_at(conn, date).values():
+        by_type[kind] = by_type.get(kind, 0) + pence
+    net = sum(-pence if kind in LIABILITY_TYPES else pence for kind, pence in by_type.items())
+    return {"net_pence": net, "by_type": by_type}
+
+
 def net_worth_history(conn, since: str = None) -> list:
     rows = conn.execute("""
         SELECT s.date, s.account_id, s.pence, a.type FROM snapshots s

@@ -3,6 +3,7 @@ import datetime
 import json
 import mimetypes
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -12,7 +13,7 @@ from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from finance import api, backups, db, migrate, paths, recurring
+from finance import api, backups, db, migrate, paths, recurring, report
 
 STATIC = os.path.realpath(paths.resource_path("static"))
 MAX_BODY = 5 * 1024 * 1024
@@ -75,12 +76,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _send(self, status, content_type, data, filename=None):
+    def _send(self, status, content_type, data, filename=None, policy=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if policy:
+            self.send_header("Content-Security-Policy", policy)
         if filename:
             self.send_header("Content-Disposition", 'attachment; filename="%s"' % filename)
         self.end_headers()
@@ -109,6 +112,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._restore(length)
         if url.path == "/api/status" and self.command == "GET":
             return self._json(200, {"warning": self.server.warning})
+        if url.path == "/report" and self.command == "GET":
+            return self._report(dict(parse_qsl(url.query)))
         if not url.path.startswith("/api/"):
             return self._static(url.path)
 
@@ -125,6 +130,8 @@ class Handler(BaseHTTPRequestHandler):
                     body = None
                 if not isinstance(body, dict):
                     return self._json(400, {"error": "Invalid request body"})
+        if url.path == "/api/open-in-browser" and self.command == "POST":
+            return self._open_in_browser(body.get("path"))
         try:
             with self.server.gate.shared(), closing(db.connect(self.server.db_path)) as conn:
                 status, result = api.dispatch(
@@ -135,6 +142,27 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(result, api.Raw):
             return self._send(status, result.content_type, result.data, result.filename)
         self._json(status, result)
+
+    def _report(self, query):
+        today = datetime.date.today().isoformat()
+        try:
+            with self.server.gate.shared(), closing(db.connect(self.server.db_path)) as conn:
+                page = report.render_html(report.from_query(conn, query, today))
+        except ValueError as err:
+            return self._json(400, {"error": str(err)})
+        except Exception:
+            traceback.print_exc()
+            return self._json(500, {"error": "Something went wrong. See the server window."})
+        self._send(200, TYPES[".html"], page.encode(),
+                   policy="default-src 'none'; style-src 'unsafe-inline'")
+
+    def _open_in_browser(self, path):
+        # Only ever our own report page, so a request cannot point the browser elsewhere.
+        if not isinstance(path, str) or not re.fullmatch(r"/report(\?[A-Za-z0-9_=&-]*)?", path):
+            return self._json(400, {"error": "Only the report can be opened"})
+        if not webbrowser.open("http://127.0.0.1:%d%s" % (self.server.server_address[1], path)):
+            return self._json(400, {"error": "Could not open your browser"})
+        self._json(200, {"ok": True})
 
     def _restore(self, length):
         # Like JSON, this type cannot be sent by another site without a CORS preflight.
