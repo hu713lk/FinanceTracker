@@ -3,7 +3,24 @@
 A private tracker for bank accounts, ISAs, pensions, stock plans, other holdings and credit cards.
 It runs on your own computer. Nothing is sent over the internet.
 
-## Using the app (Windows)
+**This is not financial or tax advice.** It adds up the figures you type in. Projections, goals,
+retirement and allowance figures rest on assumptions, may be wrong, and are not forecasts. Check
+anything that matters with an official source or a qualified adviser.
+
+## Download and run
+
+1. On the GitHub page, choose the green **Code** button, then **Download ZIP**, and unzip it.
+2. Install Python 3.9 or newer from https://www.python.org/downloads/.
+   On Windows, tick **Add python.exe to PATH**.
+3. Windows: double-click `start.bat`. Mac: double-click `start.command`.
+
+The app opens in your browser. See **Running from source** below if something stops it.
+
+If you would rather not install Python, there is a Windows app. It is not part of the download
+above: get `FinanceTracker-<version>-windows.zip` from the repository's **Releases** page if one is
+listed there, or from the person who shared this with you.
+
+## Using the Windows app
 
 No Python needed.
 
@@ -129,3 +146,7 @@ who can use your computer account can read it.
 6. Run it again against a *copy* of the previous release's data folder. Check the data is there,
    and that a pre-upgrade backup appears if the data format changed.
 7. Tag it: `git tag v<version>`.
+
+## License
+
+MIT: see `LICENSE`. The bundled Chart.js has its own licence in `static/vendor/chart.LICENSE.md`.
