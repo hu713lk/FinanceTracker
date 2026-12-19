@@ -68,7 +68,7 @@ def _fill(conn, today: datetime.date) -> None:
     debt.set_terms(conn, mortgage, 0.045, 1_050_00, term_months=276)
     accounts.link_mortgage(conn, home, mortgage)
 
-    for back, pounds in ((5, 1000), (2, 500)):
+    for back, pounds in ((5, 1000), (2, 500), (0, 200)):  # one today, for April
         isa.add_contribution(conn, cash, _months_before(today, back).isoformat(), pounds * 100)
     recurring.create(conn, stocks, 200_00, 1, _months_before(today, 6).isoformat())
     recurring.apply_due(conn, today.isoformat())

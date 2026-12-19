@@ -4,6 +4,7 @@ import hashlib
 import math
 import os
 import re
+import sqlite3
 
 from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, report, retirement, sample, settings, targets, version
 from .money import format_gbp, parse_pence
@@ -75,7 +76,7 @@ def _make_backup(conn, query, body):
     path = _database(conn)
     try:
         made = backups.create_backup(path, backups.folder_for(path), "manual")
-    except OSError:
+    except (OSError, sqlite3.Error):
         raise ValueError("Could not write to the backups folder. Check the disk is not full.")
     return {"name": os.path.basename(made)}
 

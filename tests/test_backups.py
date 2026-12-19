@@ -184,6 +184,12 @@ class RouteTests(ServerCase):
         self.assertEqual(os.listdir(os.path.dirname(self.db_path)).count("finance.db"), 1)
         self.assertFalse([n for n in os.listdir(os.path.dirname(self.db_path)) if n.endswith(".upload")])
 
+    def test_a_folder_or_disk_that_cannot_take_it_says_so(self):
+        with mock.patch.object(backups, "_copy", side_effect=sqlite3.OperationalError("disk is full")):
+            status, reply = self.json("/api/backups", "POST")
+        self.assertEqual(status, 400)
+        self.assertIn("backups folder", reply["error"])
+
     def test_download_only_serves_backup_names(self):
         for name in ("../x.db", "..%2Fx.db", "finance.db", "finance-20260101-000000-auto.db/x",
                      "finance-20260101-000000-auto.db"):

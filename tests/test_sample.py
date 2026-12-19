@@ -40,6 +40,14 @@ class SampleTests(DbCase):
                      "/api/allocation", "/api/isa", "/api/pension", "/api/retirement"):
             self.assertEqual(self.call("GET", path)[0], 200, path)
 
+    def test_some_isa_allowance_is_used_even_as_a_tax_year_starts(self):
+        for day in ("2026-04-06", "2026-04-30", "2026-03-31"):
+            with self.subTest(day=day):
+                csvio.reset(self.conn)
+                sample.load(self.conn, day)
+                used = isa.isa_summary(self.conn, isa.tax_year_label(day))["used_pence"]
+                self.assertTrue(0 < used < 2_000_000, used)
+
     def test_loading_on_top_of_anything_of_yours_changes_nothing(self):
         def real():
             accounts.create_account(self.conn, "Mine", "current_savings")
