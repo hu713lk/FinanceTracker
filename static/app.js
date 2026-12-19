@@ -240,10 +240,7 @@ async function dashboard() {
     tile("Assets", data.assets_pence),
     tile("Debts owed", data.liabilities_pence));
   const goals = await goalCard(data.net_pence, accounts.length > 0);
-  if (!accounts.length) {
-    return [heading, saved, tiles,
-      card("Nothing here yet", h("p", {}, h("a", { href: "#/accounts" }, "Add your first account"))), goals];
-  }
+  if (!accounts.length) return [heading, saved, welcomeCard(), tiles, goals];
   const history = await periodChart("Net worth over time", "Net worth", async (period) =>
     (await api("GET", `/api/networth?period=${period}`)).history.map((p) => datePoint(p.date, p.net_pence)));
   const total = Math.max(1, data.assets_pence);
@@ -594,9 +591,11 @@ async function settingsPage() {
   const [confirmLabel, confirmWord] = field("Type RESET to confirm", { autocomplete: "off" });
   return [h("h1", {}, "Settings"),
     card("Your data",
-      h("p", {}, "Everything is stored in data/finance.db inside the app folder. Nothing is sent anywhere."),
+      h("p", {}, "Everything is stored in one file on this computer: in %APPDATA%\\FinanceTracker for the " +
+        "Windows app, or the data folder when run from source. Nothing is sent anywhere."),
       h("p", {}, h("a", { href: "/api/backup", download: "finance-backup.db" }, "Back up database")),
       h("p", {}, h("a", { href: "/api/export.csv", download: "finance-export.csv" }, "Export balances as CSV"))),
+    await backupsCard(),
     card("Allowances",
       form(() => api("PUT", "/api/settings", { pension_annual_allowance: allowance.value }),
         allowanceLabel, h("button", {}, "Save")),
@@ -807,6 +806,7 @@ const ROUTES = [
   [/^#\/accounts\/(\d+)$/, accountPage],
   [/^#\/isa$/, isaPage],
   [/^#\/pots$/, potsPage],
+  [/^#\/reports$/, reportsPage],
   [/^#\/settings$/, settingsPage],
 ];
 
@@ -822,7 +822,9 @@ async function render() {
   const found = ROUTES.map(([pattern, page]) => [pattern.exec(hash), page]).find(([match]) => match);
   pending = [];
   let content;
+  let sample = false;
   try {
+    sample = (await api("GET", "/api/settings")).sample_mode;
     content = found ? await found[1](...found[0].slice(1)) : [h("p", {}, "Page not found.")];
   } catch (err) {
     if (ticket === renderCount) { view.replaceChildren(); showError(err); }
@@ -831,6 +833,7 @@ async function render() {
   if (ticket !== renderCount) return;   // the user has already moved on
   charts.forEach(({ chart }) => chart.destroy());
   charts = [];
+  showSampleBanner(sample);
   view.replaceChildren(...content.flat(Infinity).filter(Boolean));
   pending.splice(0).forEach((draw) => draw());
 }

@@ -97,6 +97,12 @@ class RenderTests(ReportCase):
         self.assertIn("@media print", page)
         self.assertTrue(page.startswith("<!doctype html>"))
 
+    def test_says_when_the_period_starts_before_any_balance(self):
+        self.account("Bank", "current_savings", ("2026-03-01", 5))
+        self.assertIn("counts from £0", report.render_html(self.build()))
+        self.assertNotIn("counts from £0", report.render_html(self.build("2026-03-01")))
+        self.assertIs(self.build()["starts_empty"], True)
+
     def test_renders_a_full_and_an_empty_app(self):
         self.assertIn("No balances", report.render_html(self.build()))
         sample.load(self.conn, datetime.date.today().isoformat())

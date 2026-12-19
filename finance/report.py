@@ -81,6 +81,7 @@ def build(conn, start: str, end: str, today: str) -> dict:
 
     return {
         "start": start, "end": end,
+        "starts_empty": not before["by_type"] and bool(after["by_type"]),
         "net_start_pence": before["net_pence"], "net_end_pence": after["net_pence"], "change_pence": change,
         "change_percent": round(change * 100 / before["net_pence"], 1) if before["net_pence"] > 0 else None,
         "by_type": by_type, "biggest_movers": movers[:3],
@@ -132,6 +133,8 @@ def render_html(data: dict) -> str:
         "<p>%s</p>" % html.escape("Change %s%s, from %s" % (
             _signed(data["change_pence"]), percent, format_gbp(data["net_start_pence"]))),
     ]
+    if data["starts_empty"]:
+        parts.append("<p>There were no balances yet on the start date, so the change counts from £0.</p>")
     if data["by_type"]:
         parts += ["<h2>By type</h2>", _table(["Type", "Start", "End", "Change"], [
             [TYPE_NAMES[r["type"]] + (" (owed)" if r["type"] in LIABILITY_TYPES else ""),

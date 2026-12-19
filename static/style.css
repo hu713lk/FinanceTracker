@@ -113,3 +113,9 @@ td input { width: 100%; min-width: 80px; }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: var(--space-2); }
 .done { text-decoration: line-through; }
 h3 { font-size: 1rem; margin: var(--space-3) 0 var(--space-2); }
+#sample { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3);
+  padding: var(--space-2) var(--space-4); background: var(--surface-2); border-bottom: 2px solid var(--accent); }
+#sample[hidden] { display: none; }
+.toolbar.start { justify-content: flex-start; flex-wrap: wrap; gap: var(--space-3); }
+.chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.money { white-space: nowrap; }
