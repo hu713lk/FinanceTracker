@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, allocation, assumptions, checkin, csvio, debt, defaults, holdings, isa, pension, portfolio, pots, projection, recurring, retirement, settings, targets
+from . import accounts, allocation, assumptions, checkin, csvio, debt, defaults, holdings, isa, notes, pension, portfolio, pots, projection, recurring, reminders, retirement, settings, targets
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -244,6 +244,11 @@ def _deleted(conn, query, body):
             "SELECT r.id, r.deleted_at, r.monthly_pence, a.name FROM recurring r "
             "JOIN accounts a ON a.id = r.account_id "
             "WHERE r.deleted_at IS NOT NULL AND a.deleted_at IS NULL ORDER BY r.deleted_at DESC, r.id DESC")]
+    result["notes"] = [
+        {"id": row["id"], "name": row["text"][:60], "deleted_at": row["deleted_at"]}
+        for row in conn.execute(
+            "SELECT n.id, n.text, n.deleted_at FROM notes n LEFT JOIN accounts a ON a.id = n.account_id "
+            "WHERE n.deleted_at IS NOT NULL AND a.deleted_at IS NULL ORDER BY n.deleted_at DESC, n.id DESC")]
     return result
 
 
@@ -514,6 +519,42 @@ def _set_target(conn, query, body):
         raise ValueError("Enter a target")
     allocation.set_target(conn, body["target"])
     return {"ok": True}
+
+
+@route("GET", "/api/notes")
+def _list_notes(conn, query, body):
+    return {"notes": notes.list(conn, _account_id(query.get("account_id")))}
+
+
+@route("POST", "/api/notes")
+def _create_note(conn, query, body):
+    return {"id": notes.create(conn, body.get("text"), _account_id(body.get("account_id")),
+                               body.get("remind_on") or None)}
+
+
+@route("PUT", "/api/notes/<id>")
+def _update_note(conn, query, body, id):
+    if type(body.get("done")) is not bool:
+        raise ValueError("Say whether the note is done")
+    notes.set_done(conn, id, body["done"])
+    return {"ok": True}
+
+
+@route("DELETE", "/api/notes/<id>")
+def _delete_note(conn, query, body, id):
+    notes.delete(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/notes/<id>/restore")
+def _restore_note(conn, query, body, id):
+    notes.restore(conn, id)
+    return {"ok": True}
+
+
+@route("GET", "/api/reminders")
+def _reminders(conn, query, body):
+    return {"reminders": reminders.upcoming(conn, datetime.date.today().isoformat())}
 
 
 def _extra(text):
