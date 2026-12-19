@@ -6,3 +6,6 @@ __pycache__/
 .venv/
 build/
 *.spec
+backups/
+*.db
+*.db-journal
