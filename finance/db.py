@@ -1,5 +1,4 @@
 import os
-import shutil
 import sqlite3
 
 from . import migrate
@@ -59,12 +58,12 @@ def open_database(path: str, warnings: list = None) -> sqlite3.Connection:
     try:
         before = migrate.current_version(conn)
         if existed and before < migrate.LATEST:
-            folder = os.path.join(os.path.dirname(os.path.abspath(path)), "backups")
+            from . import backups  # it needs this module too
+            folder = backups.folder_for(path)
             try:
-                os.makedirs(folder, exist_ok=True)
-                shutil.copyfile(path, os.path.join(
-                    folder, "pre-upgrade-v%d-to-v%d.db" % (before, migrate.LATEST)))
-            except OSError:
+                backups.create_backup(path, folder, "pre-upgrade-v%d-to-v%d" % (before, migrate.LATEST))
+                backups.rotate(folder)
+            except (OSError, sqlite3.Error):
                 if warnings is not None:
                     warnings.append("Could not make a backup before updating your data.")
         init(conn)

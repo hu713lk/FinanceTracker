@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, allocation, assumptions, checkin, csvio, debt, defaults, holdings, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, retirement, settings, targets, version
+from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, retirement, settings, targets, version
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -21,9 +21,13 @@ class Raw:
         self.filename = filename
 
 
+def _database(conn) -> str:
+    return conn.execute("PRAGMA database_list").fetchone()["file"]
+
+
 def route(method: str, pattern: str):
     # <id> segments are positive integers, passed to the handler as ints.
-    regex = re.compile(re.sub(r"<(\w+)>", r"(?P<\1>[0-9]{1,15})", pattern))
+    regex = re.compile(re.sub(r"(?<!\?P)<(\w+)>", r"(?P<\1>[0-9]{1,15})", pattern))
 
     def register(handler):
         _ROUTES.append((method, regex, handler))
@@ -36,7 +40,7 @@ def dispatch(conn, method: str, path: str, query: dict, body: dict):
     for route_method, regex, handler in _ROUTES:
         match = regex.fullmatch(path)
         if match and route_method == method:
-            params = {k: int(v) for k, v in match.groupdict().items()}
+            params = {k: v if k == "name" else int(v) for k, v in match.groupdict().items()}
             try:
                 result = handler(conn, query, body, **params)
             except checkin.CheckinError as err:
@@ -59,6 +63,30 @@ def _health(conn, query, body):
 @route("GET", "/api/version")
 def _version(conn, query, body):
     return {"app_version": version.VERSION, "schema_version": migrate.current_version(conn)}
+
+
+@route("GET", "/api/backups")
+def _list_backups(conn, query, body):
+    return {"backups": backups.list_backups(backups.folder_for(_database(conn)))}
+
+
+@route("POST", "/api/backups")
+def _make_backup(conn, query, body):
+    path = _database(conn)
+    try:
+        made = backups.create_backup(path, backups.folder_for(path), "manual")
+    except OSError:
+        raise ValueError("Could not write to the backups folder. Check the disk is not full.")
+    return {"name": os.path.basename(made)}
+
+
+@route("GET", r"/api/backups/(?P<name>finance-[0-9]{8}-[0-9]{6}-[a-z0-9-]+\.db)")
+def _download_backup(conn, query, body, name):
+    try:
+        with open(os.path.join(backups.folder_for(_database(conn)), name), "rb") as handle:
+            return Raw("application/octet-stream", handle.read(), name)
+    except OSError:
+        raise NotFound("That backup no longer exists")
 
 
 @route("GET", "/api/instance")

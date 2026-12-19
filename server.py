@@ -4,19 +4,59 @@ import json
 import mimetypes
 import os
 import sys
+import tempfile
+import threading
 import traceback
 import webbrowser
-from contextlib import closing
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from finance import api, db, migrate, paths, recurring
+from finance import api, backups, db, migrate, paths, recurring
 
 STATIC = os.path.realpath(paths.resource_path("static"))
 MAX_BODY = 5 * 1024 * 1024
+MAX_UPLOAD = 200 * 1024 * 1024  # a restored backup
 # Windows registry entries can mislabel these, which stops browsers running them.
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8"}
+
+
+class Gate:
+    """Lets requests use the database together, and a restore have it alone.
+
+    Each request opens its own connection, so holding requests back is what closes the file.
+    """
+
+    def __init__(self):
+        self._changed = threading.Condition()
+        self._using = 0
+        self._replacing = False
+
+    @contextmanager
+    def shared(self):
+        with self._changed:
+            self._changed.wait_for(lambda: not self._replacing)
+            self._using += 1
+        try:
+            yield
+        finally:
+            with self._changed:
+                self._using -= 1
+                self._changed.notify_all()
+
+    @contextmanager
+    def exclusive(self):
+        with self._changed:
+            self._changed.wait_for(lambda: not self._replacing)
+            self._replacing = True  # new requests now wait
+            self._changed.wait_for(lambda: not self._using)
+        try:
+            yield
+        finally:
+            with self._changed:
+                self._replacing = False
+                self._changed.notify_all()
 
 
 class Server(ThreadingHTTPServer):
@@ -54,16 +94,21 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = -1
-        if not 0 <= length <= MAX_BODY:
+        url = urlsplit(self.path)
+        uploading = self.command == "POST" and url.path == "/api/restore"
+        if not 0 <= length <= (MAX_UPLOAD if uploading else MAX_BODY):
             return self._json(413, {"error": "That file is too large"})
-        raw = self.rfile.read(length)
+        raw = b"" if uploading else self.rfile.read(length)
 
         # Refuse other host names (DNS rebinding) so web pages cannot read the data.
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
         if host not in ("127.0.0.1", "localhost"):
             return self._json(403, {"error": "Open the app at http://127.0.0.1"})
 
-        url = urlsplit(self.path)
+        if uploading:
+            return self._restore(length)
+        if url.path == "/api/status" and self.command == "GET":
+            return self._json(200, {"warning": self.server.warning})
         if not url.path.startswith("/api/"):
             return self._static(url.path)
 
@@ -81,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     return self._json(400, {"error": "Invalid request body"})
         try:
-            with closing(db.connect(self.server.db_path)) as conn:
+            with self.server.gate.shared(), closing(db.connect(self.server.db_path)) as conn:
                 status, result = api.dispatch(
                     conn, self.command, url.path, dict(parse_qsl(url.query)), body)
         except Exception:
@@ -90,6 +135,32 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(result, api.Raw):
             return self._send(status, result.content_type, result.data, result.filename)
         self._json(status, result)
+
+    def _restore(self, length):
+        # Like JSON, this type cannot be sent by another site without a CORS preflight.
+        if (self.headers.get("Content-Type") or "").strip() != "application/octet-stream":
+            return self._json(415, {"error": "Send the backup file"})
+        db_path = self.server.db_path
+        try:
+            with tempfile.TemporaryDirectory(suffix=".upload", dir=os.path.dirname(db_path)) as tmp:
+                upload = os.path.join(tmp, "upload.db")
+                with open(upload, "wb") as handle:
+                    while length:
+                        chunk = self.rfile.read(min(length, 1 << 20))
+                        if not chunk:
+                            raise ValueError("The file did not arrive completely. Try again.")
+                        handle.write(chunk)
+                        length -= len(chunk)
+                with self.server.gate.exclusive():
+                    backups.restore(db_path, backups.folder_for(db_path), upload)
+                    db.open_database(db_path).close()
+        except ValueError as err:
+            return self._json(400, {"error": str(err)})
+        except Exception:
+            traceback.print_exc()
+            return self._json(500, {"error": "Could not restore. See the server window."})
+        self.server.warning = None
+        self._json(200, {"ok": True})
 
     def _static(self, path):
         if self.command != "GET":
@@ -106,10 +177,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, content_type, handle.read())
 
 
+def _weekly_backup(db_path: str, warnings: list) -> None:
+    try:
+        backups.auto_backup_if_due(db_path, backups.folder_for(db_path), datetime.date.today().isoformat())
+    except Exception:  # a backup problem must not stop the app
+        traceback.print_exc()
+        warnings.append("Could not make an automatic backup. Check the backups folder and disk space.")
+
+
 def make_server(db_path: str, port: int = 8765) -> ThreadingHTTPServer:
     os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
     warnings = []
     with closing(db.open_database(db_path, warnings)) as conn:
+        _weekly_backup(db_path, warnings)  # before anything is purged
         migrate.purge_deleted(conn, datetime.date.today().isoformat())
         recurring.apply_due(conn, datetime.date.today().isoformat())
     for candidate in range(port, port + 21):
@@ -117,7 +197,8 @@ def make_server(db_path: str, port: int = 8765) -> ThreadingHTTPServer:
             httpd = Server(("127.0.0.1", candidate), Handler)
         except OSError:
             continue
-        httpd.db_path = db_path
+        httpd.db_path = os.path.abspath(db_path)
+        httpd.gate = Gate()
         httpd.warning = " ".join(warnings) or None
         return httpd
     raise OSError("No free port between %d and %d" % (port, port + 20))
