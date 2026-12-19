@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, assumptions, checkin, csvio, debt, defaults, holdings, isa, pension, portfolio, pots, projection, recurring, settings, targets
+from . import accounts, assumptions, checkin, csvio, debt, defaults, holdings, isa, pension, portfolio, pots, projection, recurring, retirement, settings, targets
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -480,6 +480,26 @@ def _delete_recurring(conn, query, body, id):
 def _restore_recurring(conn, query, body, id):
     recurring.restore(conn, id)
     recurring.apply_due(conn, datetime.date.today().isoformat())
+    return {"ok": True}
+
+
+@route("GET", "/api/retirement")
+def _retirement(conn, query, body):
+    today = datetime.date.today().isoformat()
+    result = retirement.run(conn, today, settings.get(conn)["inflation"] / 100)
+    if result["configured"]:
+        result["plan"] = retirement.get_plan(conn)
+    return result
+
+
+@route("PUT", "/api/retirement/settings")
+def _set_retirement(conn, query, body):
+    ages = [body.get(key) for key in ("retire_age", "state_pension_age", "plan_to_age")]
+    if any(type(age) is not int for age in ages):
+        raise ValueError("Enter ages as whole numbers")
+    retirement.set_plan(
+        conn, body.get("date_of_birth"), ages[0], parse_pence(body.get("spending")),
+        _optional_pence(body.get("state_pension")) or 0, ages[1], ages[2])
     return {"ok": True}
 
 

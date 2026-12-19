@@ -94,3 +94,5 @@ def reset(conn) -> None:
     with conn:
         for table in ("notes", "targets", "pots", "contributions", "snapshots", "accounts"):
             conn.execute("DELETE FROM %s" % table)
+        # Personal plans are data, unlike the theme.
+        conn.execute("DELETE FROM settings WHERE key IN ('retirement_plan', 'allocation_target')")

@@ -5,7 +5,8 @@ from .projection import MAX_INFLATION, MAX_RATE, MAX_YEARS, MIN_RATE, project
 
 
 def project_portfolio(conn, years: int, inflation: float = 0.0, rate_shift: float = 0.0,
-                      extra_monthly: dict = None, stop_contributions_after_years: float = None) -> dict:
+                      extra_monthly: dict = None, stop_contributions_after_years: float = None,
+                      include_types: set = None) -> dict:
     if not -MAX_INFLATION <= inflation <= MAX_INFLATION:
         raise ValueError("Inflation must be between -50% and 50%")
     if not -1 <= rate_shift <= 1:  # also False for NaN
@@ -18,6 +19,8 @@ def project_portfolio(conn, years: int, inflation: float = 0.0, rate_shift: floa
         stop = round(stop_contributions_after_years * 12)
 
     accounts = list_accounts(conn)
+    if include_types is not None:  # just these assets, and no debts
+        accounts = [a for a in accounts if not a["is_liability"] and a["type"] in include_types]
     extra_monthly = extra_monthly or {}
     # A saved payment of 0 means nobody knows it, so that debt is held flat.
     repaid = {a["id"] for a in accounts if a["is_liability"] and a["current_pence"] > 0
