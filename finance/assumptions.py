@@ -1,5 +1,7 @@
 """Saved growth rate and monthly contribution for each account."""
-from . import pension
+import datetime
+
+from . import pension, recurring
 from .defaults import DEFAULT_RATES
 from .projection import MAX_RATE, MIN_RATE
 from .validate import require
@@ -16,8 +18,16 @@ def get(conn, account_id: int) -> dict:
 
 
 def total_monthly_pence(conn, account_id: int) -> int:
-    """Everything paid in each month: your own saving and an employer's."""
-    return get(conn, account_id)["monthly_contribution_pence"] + pension.get_employer_contribution(conn, account_id)
+    """Everything paid in each month: your own saving and an employer's.
+
+    Regular payments, where there are any, stand in for the typed figures.
+    """
+    saved = get(conn, account_id)["monthly_contribution_pence"]
+    rules = recurring.active_monthly(conn, account_id, datetime.date.today().isoformat())
+    employer = rules.get("employer")
+    if employer is None:
+        employer = pension.get_employer_contribution(conn, account_id)
+    return rules.get("employee", saved) + employer
 
 
 def set(conn, account_id: int, annual_rate: float, monthly_contribution_pence: int) -> None:

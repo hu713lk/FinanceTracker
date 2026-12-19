@@ -5,8 +5,8 @@ import math
 import os
 import re
 
-from . import accounts, assumptions, checkin, csvio, debt, defaults, holdings, isa, pension, portfolio, pots, projection, settings, targets
-from .money import parse_pence
+from . import accounts, assumptions, checkin, csvio, debt, defaults, holdings, isa, pension, portfolio, pots, projection, recurring, settings, targets
+from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
 _ROUTES = []
@@ -237,6 +237,13 @@ def _deleted(conn, query, body):
     live = {row["id"] for row in conn.execute(
         "SELECT h.id FROM holdings h JOIN accounts a ON a.id = h.account_id WHERE a.deleted_at IS NULL")}
     result["holdings"] = [h for h in result["holdings"] if h["id"] in live]
+    result["recurring"] = [
+        {"id": row["id"], "deleted_at": row["deleted_at"],
+         "name": "%s, %s a month" % (row["name"], format_gbp(row["monthly_pence"]))}
+        for row in conn.execute(
+            "SELECT r.id, r.deleted_at, r.monthly_pence, a.name FROM recurring r "
+            "JOIN accounts a ON a.id = r.account_id "
+            "WHERE r.deleted_at IS NOT NULL AND a.deleted_at IS NULL ORDER BY r.deleted_at DESC, r.id DESC")]
     return result
 
 
@@ -254,6 +261,7 @@ def _put_settings(conn, query, body):
 @route("GET", "/api/checkin")
 def _get_checkin(conn, query, body):
     today = datetime.date.today().isoformat()
+    recurring.apply_due(conn, today)
     return {"rows": checkin.rows(conn, today),
             "days_since_update": checkin.days_since_update(conn, today)}
 
@@ -282,7 +290,16 @@ def _rate_percent(value):
 @route("GET", "/api/accounts/<id>/assumptions")
 def _get_assumptions(conn, query, body, id):
     saved = assumptions.get(conn, id)
-    return dict(saved, annual_rate=round(saved["annual_rate"] * 100, 4))
+    result = dict(saved, annual_rate=round(saved["annual_rate"] * 100, 4))
+    return _with_projected(conn, id, result)
+
+
+def _with_projected(conn, account_id, entry):
+    """Says what projections really use, when that is not the typed figure."""
+    total = assumptions.total_monthly_pence(conn, account_id)
+    if total != entry["monthly_contribution_pence"]:
+        entry["projected_monthly_pence"] = total
+    return entry
 
 
 @route("PUT", "/api/accounts/<id>/assumptions")
@@ -435,6 +452,37 @@ def _pension_allowance(conn, query, body):
     return pension.allowance_summary(conn, query.get("tax_year") or isa.tax_year_label(today))
 
 
+@route("GET", "/api/recurring")
+def _list_recurring(conn, query, body):
+    return {"rules": recurring.list_rules(conn, _account_id(query.get("account_id")))}
+
+
+@route("POST", "/api/recurring")
+def _create_recurring(conn, query, body):
+    account_id, day = _account_id(body.get("account_id")), body.get("day_of_month")
+    if account_id is None:
+        raise ValueError("Choose an account")
+    if type(day) is not int:
+        raise ValueError("Enter the day of the month, 1 to 28")
+    rule = recurring.create(conn, account_id, parse_pence(body.get("amount")), day, body.get("start_date"),
+                            body.get("end_date") or None, body.get("source", "employee"))
+    recurring.apply_due(conn, datetime.date.today().isoformat())
+    return {"id": rule}
+
+
+@route("DELETE", "/api/recurring/<id>")
+def _delete_recurring(conn, query, body, id):
+    recurring.delete(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/recurring/<id>/restore")
+def _restore_recurring(conn, query, body, id):
+    recurring.restore(conn, id)
+    recurring.apply_due(conn, datetime.date.today().isoformat())
+    return {"ok": True}
+
+
 def _extra(text):
     """"3:250,7:100" -> {3: 25000, 7: 10000}"""
     result = {}
@@ -470,7 +518,9 @@ def _portfolio(conn, query, body):
             "is_liability": account["is_liability"], "current_pence": account["current_pence"],
             "annual_rate": round(saved["annual_rate"] * 100, 4),
             "monthly_contribution_pence": saved["monthly_contribution_pence"]})
-        if account["is_liability"]:
+        if not account["is_liability"]:
+            _with_projected(conn, account["id"], result["assumptions"][-1])
+        else:
             result["assumptions"][-1]["terms"] = _percent_terms(account["terms"])
     return result
 

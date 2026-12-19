@@ -1,7 +1,7 @@
 """Monthly check-in: every balance on one page, saved all together or not at all."""
 import datetime
 
-from . import holdings
+from . import holdings, recurring
 from .accounts import TYPES, check_balance_date, list_accounts, net_worth, upsert_balance
 from .money import parse_pence
 
@@ -20,7 +20,10 @@ def rows(conn, today: str) -> list:
         last = conn.execute(
             "SELECT date, pence FROM snapshots WHERE account_id = ? ORDER BY date DESC LIMIT 1",
             (account["id"],)).fetchone()
+        hint = recurring.suggested_balance(conn, account["id"], today) or {}
         result.append({
+            "suggested_pence": hint.get("suggested_pence"),
+            "suggested_added_pence": hint.get("added_pence"),
             "account_id": account["id"], "name": account["name"], "type": account["type"],
             "provider": account["provider"], "is_liability": account["is_liability"],
             "last_pence": last["pence"] if last else None,
