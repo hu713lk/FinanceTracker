@@ -7,15 +7,33 @@ It runs on your own computer. Nothing is sent over the internet.
 
 No Python needed.
 
-1. Unzip `FinanceTracker-windows.zip` anywhere you like. Do not run it from inside the zip.
+1. Unzip `FinanceTracker-<version>-windows.zip` anywhere you like. Do not run it from inside the zip.
 2. Open the `FinanceTracker` folder and run `FinanceTracker.exe`. It opens in its own window.
 3. Close the window to quit.
 
-Your data is kept in `%APPDATA%\FinanceTracker`, not in the app folder, so updating means
-replacing the app folder only. Before updating, use **Settings, then Back up database**.
+The first time, choose **Add your first account**, or **Try with sample data** to look round.
+Sample data is made up. A bar at the top says when you are looking at it, and **Exit sample mode**
+removes it, along with anything you added while looking.
 
-To restore a backup, close the app and copy the backup to `%APPDATA%\FinanceTracker\finance.db`.
-Paste `%APPDATA%\FinanceTracker` into the File Explorer address bar to open that folder.
+## Updating
+
+1. Close the app.
+2. Unzip the new version, over the old folder or beside it.
+3. Run the new `FinanceTracker.exe`.
+
+Your data stays in `%APPDATA%\FinanceTracker`, not in the app folder. If a new version needs to
+change how data is stored, it backs it up first. The version number is shown under
+**Settings, Backups**.
+
+## Backups
+
+- The app backs up once a week when it starts, and before an update or a restore. **Back up now**
+  in Settings makes one whenever you like; those are never removed automatically.
+- They are in `%APPDATA%\FinanceTracker\backups`. Paste that into the File Explorer address bar.
+  They are not encrypted, and they are on the same disk, so copy one elsewhere now and then.
+- **To restore:** Settings, Backups, **Restore from a file**, and pick a backup. Your current data is
+  backed up first.
+- If the app will not open at all, copy a backup to `%APPDATA%\FinanceTracker\finance.db`.
 
 ## Windows warnings
 
@@ -43,9 +61,8 @@ If it says you do not have permission, run `chmod +x start.command` in Terminal 
 When run from source, everything is in one file, `data/finance.db`, inside this folder. It is not encrypted, so anyone
 who can use your computer account can read it.
 
-- **Back up:** Settings, then Back up database.
-- **Restore:** close the app, then copy your backup to `data/finance.db`.
-- **Update the app:** unzip the new version, then copy your old `data` folder into it.
+- **Back up and restore:** as above, under Settings. From source the backups are in `data/backups`.
+- **Update the app:** close it, unzip the new version, then copy your old `data` folder into it.
 - **Sharing:** never send your `data` folder or backups to anyone.
 
 ## Using it
@@ -63,6 +80,7 @@ who can use your computer account can read it.
 - **Retirement and allocation:** see how long savings might last and what they are made of. Neither
   is financial or tax advice.
 - **Notes:** attach notes and reminder dates to accounts; the Dashboard lists what is coming up.
+- **Reports:** choose a period, then **Open printable report** to print it or save it as a PDF.
 - Amounts can be typed short: `1.2k` is £1,200 and `2m` is £2,000,000.
 - Enter a new balance whenever you like. A second entry on the same date replaces the first.
 - Deleted an account or pot by mistake? Choose **Undo**, or restore it within 30 days from
@@ -81,7 +99,7 @@ who can use your computer account can read it.
 - Python standard library only, no build step. Chart.js is included in `static/vendor`.
 - Run: `python server.py` (port 8765, or the next free one).
 - Test: `python -m unittest discover -s tests -v`
-- Build the zip to share: `python make_zip.py`. Only the files listed in that script are packed.
+- Build the source zip to share: `python make_zip.py`. Only the files listed in that script are packed.
 
 ### The desktop app
 
@@ -91,7 +109,7 @@ who can use your computer account can read it.
       .venv\Scripts\pip install -r requirements-build.txt
       .venv\Scripts\python build_exe.py
 
-  This creates `dist\FinanceTracker-windows.zip`. A Mac build would have to be made on a Mac.
+  This creates `dist\FinanceTracker-<version>-windows.zip`. A Mac build would have to be made on a Mac.
 - Running from source uses `./data`, while the packaged app uses `%APPDATA%\FinanceTracker`,
   so the two have separate databases.
 - To move data from source to the app: in the source copy use Back up database, close the app,
@@ -99,3 +117,15 @@ who can use your computer account can read it.
 - To point either one at another folder, set `FINANCE_DATA_DIR` to it before starting. To use
   a backup that way, copy it into that folder and name it `finance.db`.
 - The packaged app writes messages to `desktop.log` in its data folder.
+
+### Making a release
+
+1. Bump `VERSION` in `finance/version.py`.
+2. Add a `## <version>` section to `CHANGELOG.md`.
+3. Run all the tests: `python -m unittest discover -s tests -v`.
+4. Build: `.venv\Scripts\python build_exe.py` and `python make_zip.py`.
+5. Unzip into a clean folder and run it with an empty data folder (set `FINANCE_DATA_DIR`). Check the
+   welcome screen appears and sample mode works.
+6. Run it again against a *copy* of the previous release's data folder. Check the data is there,
+   and that a pre-upgrade backup appears if the data format changed.
+7. Tag it: `git tag v<version>`.

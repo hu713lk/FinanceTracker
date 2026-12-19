@@ -5,6 +5,8 @@ Only the files listed here are packed, so personal data can never slip in.
 import os
 import zipfile
 
+from finance.version import VERSION
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FILES = ("server.py", "start.bat", "start.command", "README.md")
 FOLDERS = {"finance": (".py",), "static": (".html", ".js", ".css", ".md")}
@@ -19,6 +21,10 @@ def _names(src_dir):
             for name in sorted(files):
                 if name.endswith(extensions):
                     yield os.path.relpath(os.path.join(parent, name), src_dir).replace(os.sep, "/")
+
+
+def zip_name() -> str:
+    return "finance-tracker-%s.zip" % VERSION
 
 
 def build(src_dir: str, out_path: str) -> list:
@@ -39,6 +45,6 @@ def build(src_dir: str, out_path: str) -> list:
 
 
 if __name__ == "__main__":
-    out = os.path.join(ROOT, "dist", "finance-tracker.zip")
+    out = os.path.join(ROOT, "dist", zip_name())
     build(ROOT, out)
     print("Created", out)
