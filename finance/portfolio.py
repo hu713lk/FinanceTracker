@@ -40,7 +40,7 @@ def project_portfolio(conn, years: int, inflation: float = 0.0, rate_shift: floa
         else:
             saved = assumptions.get(conn, account["id"])
             rate = min(MAX_RATE, max(MIN_RATE, saved["annual_rate"] + rate_shift))
-            monthly = saved["monthly_contribution_pence"] + extra_monthly.get(account["id"], 0)
+            monthly = assumptions.total_monthly_pence(conn, account["id"]) + extra_monthly.get(account["id"], 0)
             values = [point["balance_pence"] for point in project(
                 account["current_pence"], rate, monthly, months // 12,
                 stop_contributions_after_month=stop)]

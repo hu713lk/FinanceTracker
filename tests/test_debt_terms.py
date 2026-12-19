@@ -23,7 +23,7 @@ class UpgradeTests(unittest.TestCase):
         before = [line for line in conn.iterdump() if line.startswith("INSERT")]
         db.init(conn)
         db.init(conn)
-        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 3)
+        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], migrate.VERSION)
         self.assertEqual([line for line in conn.iterdump() if line.startswith("INSERT")], before)
         for table in ("debt_terms", "holdings", "holding_prices", "property_links"):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0], 0)

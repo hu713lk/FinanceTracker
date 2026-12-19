@@ -1,4 +1,5 @@
 """Saved growth rate and monthly contribution for each account."""
+from . import pension
 from .defaults import DEFAULT_RATES
 from .projection import MAX_RATE, MIN_RATE
 from .validate import require
@@ -12,6 +13,11 @@ def get(conn, account_id: int) -> dict:
     if row:
         return dict(row)
     return {"annual_rate": DEFAULT_RATES[account["type"]], "monthly_contribution_pence": 0}
+
+
+def total_monthly_pence(conn, account_id: int) -> int:
+    """Everything paid in each month: your own saving and an employer's."""
+    return get(conn, account_id)["monthly_contribution_pence"] + pension.get_employer_contribution(conn, account_id)
 
 
 def set(conn, account_id: int, annual_rate: float, monthly_contribution_pence: int) -> None:

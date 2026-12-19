@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, assumptions, checkin, csvio, debt, defaults, holdings, isa, portfolio, pots, projection, settings, targets
+from . import accounts, assumptions, checkin, csvio, debt, defaults, holdings, isa, pension, portfolio, pots, projection, settings, targets
 from .money import parse_pence
 from .validate import NotFound, list_deleted
 
@@ -409,6 +409,30 @@ def _record_prices(conn, query, body):
 @route("GET", "/api/holdings/summary")
 def _holdings_summary(conn, query, body):
     return holdings.summary(conn)
+
+
+@route("GET", "/api/accounts/<id>/pension")
+def _get_pension(conn, query, body, id):
+    return {"employer_monthly_pence": pension.get_employer_contribution(conn, id)}
+
+
+@route("PUT", "/api/accounts/<id>/pension")
+def _put_pension(conn, query, body, id):
+    pension.set_employer_contribution(conn, id, parse_pence(body.get("employer_monthly")))
+    return {"ok": True}
+
+
+@route("POST", "/api/accounts/<id>/pension-contributions")
+def _add_pension_contribution(conn, query, body, id):
+    pension.add_contribution(conn, id, body.get("date"), parse_pence(body.get("amount")),
+                             body.get("source", "employee"))
+    return {"ok": True}
+
+
+@route("GET", "/api/pension")
+def _pension_allowance(conn, query, body):
+    today = datetime.date.today().isoformat()
+    return pension.allowance_summary(conn, query.get("tax_year") or isa.tax_year_label(today))
 
 
 def _extra(text):

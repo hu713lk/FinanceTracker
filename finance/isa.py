@@ -23,15 +23,26 @@ def add_contribution(conn, account_id: int, date: str, pence: int) -> None:
     if pence == 0:
         raise ValueError("Enter an amount other than zero")
     with conn:
-        conn.execute("INSERT INTO contributions (account_id, date, pence) VALUES (?, ?, ?)",
-                     (account_id, check_date(date), pence))
+        insert_contribution(conn, account_id, date, pence)
 
 
-def isa_summary(conn, tax_year: str) -> dict:
+def insert_contribution(conn, account_id: int, date: str, pence: int, source: str = "employee") -> None:
+    """Does not commit."""
+    conn.execute("INSERT INTO contributions (account_id, date, pence, source) VALUES (?, ?, ?, ?)",
+                 (account_id, check_date(date), pence, source))
+
+
+def year_range(tax_year: str):
+    """The first and last day of a tax year written like 2026/27."""
     match = re.fullmatch(r"([0-9]{4})/[0-9]{2}", tax_year or "")
     if not match or _label(int(match.group(1))) != tax_year:
         raise ValueError("Enter a tax year like 2026/27")
     start = int(match.group(1))
+    return "%d-04-06" % start, "%d-04-05" % (start + 1)
+
+
+def isa_summary(conn, tax_year: str) -> dict:
+    first, last = year_range(tax_year)
     marks = ",".join("?" * len(ISA_TYPES))
     rows = conn.execute("""
         SELECT a.id AS account_id, a.name, COALESCE(SUM(c.pence), 0) AS used_pence
@@ -39,7 +50,7 @@ def isa_summary(conn, tax_year: str) -> dict:
         LEFT JOIN contributions c ON c.account_id = a.id AND c.date BETWEEN ? AND ?
         WHERE a.type IN (%s) AND a.deleted_at IS NULL
         GROUP BY a.id ORDER BY a.name COLLATE NOCASE, a.id""" % marks,
-                        ("%d-04-06" % start, "%d-04-05" % (start + 1)) + ISA_TYPES)
+                        (first, last) + ISA_TYPES)
     by_account = [dict(row) for row in rows]
     used = sum(row["used_pence"] for row in by_account)
     return {"tax_year": tax_year, "allowance_pence": ALLOWANCE_PENCE, "used_pence": used,

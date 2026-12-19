@@ -76,7 +76,8 @@ class AssumptionTests(DbCase):
 
     def test_settings(self):
         self.assertEqual(self.call("GET", "/api/settings")[1],
-                         {"theme": "dark", "inflation": 2.5, "real_terms": False})
+                         {"theme": "dark", "inflation": 2.5, "real_terms": False,
+                          "pension_annual_allowance_pence": 6_000_000})
         for bad in ({"inflation": 50}, {"inflation": -1}, {"inflation": "3"}, {"inflation": True},
                     {"real_terms": "yes"}, {"theme": "light", "inflation": 99}, {"colour": "x"}):
             with self.subTest(bad=bad):
@@ -84,7 +85,8 @@ class AssumptionTests(DbCase):
         self.assertEqual(self.call("GET", "/api/settings")[1]["theme"], "dark")
         self.assertEqual(self.call("PUT", "/api/settings", {"real_terms": True, "inflation": 3})[0], 200)
         self.assertEqual(self.call("GET", "/api/settings")[1],
-                         {"theme": "dark", "inflation": 3.0, "real_terms": True})
+                         {"theme": "dark", "inflation": 3.0, "real_terms": True,
+                          "pension_annual_allowance_pence": 6_000_000})
 
 
 class StopContributionTests(unittest.TestCase):
