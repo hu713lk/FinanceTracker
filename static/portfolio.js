@@ -183,7 +183,10 @@ async function portfolioPage() {
     }, false);
     rate.addEventListener("change", store);
     monthly.addEventListener("change", store);
-    return h("tr", {}, name, h("td", {}, rate), h("td", {}, monthly), h("td", {}, state));
+    return h("tr", {}, name, h("td", {}, rate), h("td", {}, monthly,
+      a.projected_monthly_pence !== undefined && h("div", { class: "muted" },
+        `Projections use ${fmtGBP(a.projected_monthly_pence)} (regular payments and employer)`)),
+      h("td", {}, state));
   });
 
   pending.push(load);   // queued after the chart, so the chart exists

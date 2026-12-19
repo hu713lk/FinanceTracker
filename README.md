@@ -59,6 +59,10 @@ who can use your computer account can read it.
   has a price, the account's balance is the total of its holdings.
 - **Debts and property:** save a card's, loan's or mortgage's APR and monthly payment to see when
   it clears (an estimate), and link a property to its mortgage to see the equity.
+- **Pensions and regular payments:** track the annual allowance and set up monthly payments.
+- **Retirement and allocation:** see how long savings might last and what they are made of. Neither
+  is financial or tax advice.
+- **Notes:** attach notes and reminder dates to accounts; the Dashboard lists what is coming up.
 - Amounts can be typed short: `1.2k` is £1,200 and `2m` is £2,000,000.
 - Enter a new balance whenever you like. A second entry on the same date replaces the first.
 - Deleted an account or pot by mistake? Choose **Undo**, or restore it within 30 days from

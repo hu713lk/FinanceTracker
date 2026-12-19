@@ -3,7 +3,7 @@
   --page: #0e1116; --surface: #171c23; --surface-2: #212833; --line: #2d3540;
   --text: #edf0f4; --muted: #a6b1be; --accent: #7ab0ff; --on-accent: #0a1a30;
   --good: #5fd39a; --bad: #ff8f85;
-  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #b98600; --series-5: #c45fd0;
   --type-current_savings: #7ab0ff; --type-cash_isa: #4fd1c5; --type-stocks_isa: #b39dff;
   --type-lifetime_isa: #f28fc0; --type-pension: #ffb86b; --type-stock_plan: #8fd16a;
   --type-other_holding: #e6cc5c; --type-credit_card: #ff8f85;
@@ -15,7 +15,7 @@
   --page: #f3f4f7; --surface: #ffffff; --surface-2: #eceef3; --line: #dadde4;
   --text: #171a1f; --muted: #535d69; --accent: #1a5bbf; --on-accent: #ffffff;
   --good: #0d6b3e; --bad: #b3261e;
-  --series-1: #257de0; --series-2: #f47230; --series-3: #00a383;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00a383; --series-4: #c99700; --series-5: #b04fc4;
   --type-current_savings: #1a5bbf; --type-cash_isa: #0f766e; --type-stocks_isa: #5b3cc4;
   --type-lifetime_isa: #a8336f; --type-pension: #a35200; --type-stock_plan: #3d7a1c;
   --type-other_holding: #7a6200; --type-credit_card: #b3261e;
@@ -107,3 +107,9 @@ td input { width: 100%; min-width: 80px; }
 .holdings td { vertical-align: middle; }
 .chips .chip[aria-pressed="true"] { border-color: var(--accent); }
 .checkin-row .sum { text-align: right; }
+.allocation { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.donut { position: relative; width: 240px; height: 240px; }
+.legend { flex: 1; min-width: 240px; width: auto; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: var(--space-2); }
+.done { text-decoration: line-through; }
+h3 { font-size: 1rem; margin: var(--space-3) 0 var(--space-2); }

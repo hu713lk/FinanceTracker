@@ -257,7 +257,9 @@ async function dashboard() {
           h("div", { style: `width:${Math.max(0, pence / total * 100)}%` }))),
         h("td", { class: "money" }, fmtGBP(owed ? -pence : pence)));
     }));
-  return [heading, saved, reminder(checkin.days_since_update, accounts), tiles, await investmentsCard(),
+  // Once balances exist, "Coming up" says when the next check-in is due.
+  return [heading, saved, checkin.days_since_update === null && reminder(null, accounts),
+    await comingUpCard(accounts), tiles, await investmentsCard(),
     propertiesCard(accounts), goals, card("Net worth over time", history), card("By type", breakdown)];
 }
 
@@ -435,6 +437,9 @@ function projectionPanel(account, assumed) {
     control("years", "Years", 10, 0, 60, 1),
     h("label", { style: "flex-direction:row;gap:8px" }, adjust, "Adjust for inflation"),
     control("inflation", "Inflation rate (%)", 2.5, 0, 15, 0.1),
+    assumed.projected_monthly_pence !== undefined && h("p", { class: "muted" },
+      `The portfolio and goals use ${fmtGBP(assumed.projected_monthly_pence)} a month for this account, ` +
+      "from regular payments and employer contributions."),
     note, results, chart, saveButton(), savedNote);
   pending.push(load);   // queued after the chart, so the chart exists
   return panel;
@@ -460,8 +465,11 @@ async function accountPage(id) {
     HOLDING_TYPES.includes(account.type) && await holdingsCard(account),
     account.type === "property" && await propertyCard(account, accounts),
     account.is_liability && debtCards(account),
+    account.type === "pension" && await pensionCard(account),
+    !account.is_liability && account.type !== "property" && await recurringCard(account),
     card("Balance history", history),
-    assumed && projectionPanel(account, assumed)];
+    assumed && projectionPanel(account, assumed),
+    await notesCard(account)];
 }
 
 /* ISA allowance */
@@ -564,7 +572,12 @@ async function settingsPage() {
   const removed = [...deleted.accounts.map((a) => ({ ...a, kind: "accounts", what: "Account" })),
     ...deleted.pots.map((p) => ({ ...p, kind: "pots", what: "Pot" })),
     ...deleted.targets.map((t) => ({ ...t, kind: "targets", what: "Goal" })),
-    ...deleted.holdings.map((t) => ({ ...t, kind: "holdings", what: "Holding" }))];
+    ...deleted.holdings.map((t) => ({ ...t, kind: "holdings", what: "Holding" })),
+    ...deleted.recurring.map((t) => ({ ...t, kind: "recurring", what: "Regular payment" })),
+    ...deleted.notes.map((t) => ({ ...t, kind: "notes", what: "Note" }))];
+  const settings = await api("GET", "/api/settings");
+  const [allowanceLabel, allowance] = field("Pension annual allowance (£)", { inputmode: "decimal",
+    required: true, value: priceText(settings.pension_annual_allowance_pence) });
   const [accountLabel, account] = select("Account", accounts.map((a) => [a.id, a.name]));
   const [fileLabel, file] = field("CSV file", { type: "file", accept: ".csv,text/csv", required: true });
   const result = h("div", { "aria-live": "polite" });
@@ -584,19 +597,23 @@ async function settingsPage() {
       h("p", {}, "Everything is stored in data/finance.db inside the app folder. Nothing is sent anywhere."),
       h("p", {}, h("a", { href: "/api/backup", download: "finance-backup.db" }, "Back up database")),
       h("p", {}, h("a", { href: "/api/export.csv", download: "finance-export.csv" }, "Export balances as CSV"))),
+    card("Allowances",
+      form(() => api("PUT", "/api/settings", { pension_annual_allowance: allowance.value }),
+        allowanceLabel, h("button", {}, "Save")),
+      h("p", { class: "muted" }, "Check the current figure on GOV.UK. This is not tax advice.")),
     card("Import balances from CSV",
       h("p", { class: "muted" }, "Needs a date column and a balance (or amount) column."),
       accounts.length ? importForm : h("p", {}, h("a", { href: "#/accounts" }, "Add an account first")),
       result),
     card("Recently deleted",
-      h("p", { class: "muted" }, "Deleted accounts, pots, goals and holdings are kept for 30 days."),
+      h("p", { class: "muted" }, "Deleted accounts, pots, goals, holdings, regular payments and notes are kept for 30 days."),
       removed.length ? removed.map((item) => h("div", { class: "row" },
         h("span", {}, `${item.what}: ${item.name}`, " ",
           h("span", { class: "muted" }, `deleted ${fmtDate(item.deleted_at)}`)),
         h("button", { type: "button", "aria-label": `Restore ${item.name}`,
           onclick: () => act(() => api("POST", `/api/${item.kind}/${item.id}/restore`)) }, "Restore")))
         : h("p", {}, "Nothing to restore.")),
-    card("Reset", h("p", {}, "Deletes every account, balance, contribution, holding, pot and goal. Back up first."),
+    card("Reset", h("p", {}, "Deletes every account, balance, contribution, holding, pot, goal, note and plan. Back up first."),
       form(async () => {
         await api("POST", "/api/reset", { confirm: confirmWord.value });
         document.getElementById("toasts").replaceChildren();
@@ -655,6 +672,10 @@ async function checkinPage() {
     const heading = h("div", {}, typeIcon(row.type), h("strong", {}, row.name),
       h("div", { class: "muted" }, TYPE_NAMES[row.type], " · ", row.last_pence === null ? "No balance yet"
         : `${fmtGBP(row.last_pence)}${row.is_liability ? " owed" : ""} on ${fmtDate(row.last_date)}`));
+    if (row.suggested_pence !== null) {
+      heading.append(h("div", { class: "muted" }, `≈ ${fmtGBP(row.suggested_pence)}, including ` +
+        `${fmtGBP(row.suggested_added_pence)} added since last time`));
+    }
     if (!row.has_holdings) {
       const box = entry({ "aria-label": `${row.name} ${row.is_liability ? "amount owed" : "balance"}`,
         value: row.last_pence === null ? "" : (row.last_pence / 100).toFixed(2) });
@@ -780,6 +801,8 @@ const ROUTES = [
   [/^#\/checkin$/, checkinPage],
   [/^#\/$/, dashboard],
   [/^#\/portfolio$/, portfolioPage],
+  [/^#\/retirement$/, retirementPage],
+  [/^#\/allocation$/, allocationPage],
   [/^#\/accounts$/, accountsPage],
   [/^#\/accounts\/(\d+)$/, accountPage],
   [/^#\/isa$/, isaPage],
@@ -817,7 +840,11 @@ const themeButton = document.getElementById("theme");
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   themeButton.textContent = theme === "dark" ? "Light theme" : "Dark theme";
-  charts.forEach(({ chart, series }) => { paint(chart, series); chart.update(); });
+  charts.forEach(({ chart, series, repaint }) => {
+    if (repaint) repaint();
+    else paint(chart, series);
+    chart.update();
+  });
 }
 
 themeButton.addEventListener("click", () => act(async () => {
