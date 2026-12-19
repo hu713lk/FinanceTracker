@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import accounts, assumptions, checkin, csvio, debt, defaults, holdings, isa, pension, portfolio, pots, projection, recurring, retirement, settings, targets
+from . import accounts, allocation, assumptions, checkin, csvio, debt, defaults, holdings, isa, pension, portfolio, pots, projection, recurring, retirement, settings, targets
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -500,6 +500,19 @@ def _set_retirement(conn, query, body):
     retirement.set_plan(
         conn, body.get("date_of_birth"), ages[0], parse_pence(body.get("spending")),
         _optional_pence(body.get("state_pension")) or 0, ages[1], ages[2])
+    return {"ok": True}
+
+
+@route("GET", "/api/allocation")
+def _allocation(conn, query, body):
+    return dict(allocation.summarise(conn), target=allocation.get_target(conn), compare=allocation.compare(conn))
+
+
+@route("PUT", "/api/allocation/target")
+def _set_target(conn, query, body):
+    if "target" not in body:
+        raise ValueError("Enter a target")
+    allocation.set_target(conn, body["target"])
     return {"ok": True}
 
 
