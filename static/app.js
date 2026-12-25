@@ -436,7 +436,7 @@ function projectionPanel(account, assumed) {
     control("inflation", "Inflation rate (%)", 2.5, 0, 15, 0.1),
     assumed.projected_monthly_pence !== undefined && h("p", { class: "muted" },
       `The portfolio and goals use ${fmtGBP(assumed.projected_monthly_pence)} a month for this account, ` +
-      "from regular payments and employer contributions."),
+      (assumed.from_income ? "worked out on the Income page." : "from regular payments and employer contributions.")),
     note, results, chart, saveButton(), savedNote);
   pending.push(load);   // queued after the chart, so the chart exists
   return panel;
@@ -612,7 +612,7 @@ async function settingsPage() {
         h("button", { type: "button", "aria-label": `Restore ${item.name}`,
           onclick: () => act(() => api("POST", `/api/${item.kind}/${item.id}/restore`)) }, "Restore")))
         : h("p", {}, "Nothing to restore.")),
-    card("Reset", h("p", {}, "Deletes every account, balance, contribution, holding, pot, goal, note and plan. Back up first."),
+    card("Reset", h("p", {}, "Deletes every account, balance, contribution, holding, pot, goal, note and plan, and your income. Back up first."),
       form(async () => {
         await api("POST", "/api/reset", { confirm: confirmWord.value });
         document.getElementById("toasts").replaceChildren();
@@ -799,6 +799,7 @@ async function checkinPage() {
 const ROUTES = [
   [/^#\/checkin$/, checkinPage],
   [/^#\/$/, dashboard],
+  [/^#\/income$/, incomePage],
   [/^#\/portfolio$/, portfolioPage],
   [/^#\/retirement$/, retirementPage],
   [/^#\/allocation$/, allocationPage],

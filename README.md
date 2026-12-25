@@ -88,6 +88,9 @@ who can use your computer account can read it.
   list, then Save all. If any amount cannot be read, nothing is saved and the row is marked.
 - **Portfolio:** every account projected together, with what-ifs and an option to show the
   figures in today's money. Credit card balances are held flat. These are not forecasts.
+- **Income:** enter your salary, pension and student loan to see UK take-home pay, and what is left after
+  spending and what you already pay into accounts. That goes into an account you choose and feeds the
+  Portfolio, Goals and Retirement. Switch it off on the Portfolio page. An estimate for one job, not tax advice.
 - **Goals:** set a net worth and a date on the Dashboard to see whether you are on track.
 - **Holdings:** add funds, shares or gold to an investment account to see gains. Once a holding
   has a price, the account's balance is the total of its holdings.
@@ -117,6 +120,9 @@ who can use your computer account can read it.
 - Run: `python server.py` (port 8765, or the next free one).
 - Test: `python -m unittest discover -s tests -v`
 - Build the source zip to share: `python make_zip.py`. Only the files listed in that script are packed.
+
+- Tax rates are in `finance/tax.py`. Check them against GOV.UK every April; the Income page warns when
+  they are out of date.
 
 ### The desktop app
 

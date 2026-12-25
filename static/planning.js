@@ -36,7 +36,7 @@ async function pensionCard(account) {
     h("h3", {}, "Employer contribution"),
     form(() => api("PUT", `/api/accounts/${account.id}/pension`, { employer_monthly: employer.value }),
       employerLabel, h("button", {}, "Save")),
-    h("p", { class: "muted" }, "Used in projections. It does not record contributions; " +
+    h("p", { class: "muted" }, "Used in projections, unless the Income page covers this pension. It does not record contributions; " +
       "add an employer regular payment below for that."));
 }
 

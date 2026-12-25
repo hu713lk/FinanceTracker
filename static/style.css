@@ -119,3 +119,10 @@ h3 { font-size: 1rem; margin: var(--space-3) 0 var(--space-2); }
 .toolbar.start { justify-content: flex-start; flex-wrap: wrap; gap: var(--space-3); }
 .chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .money { white-space: nowrap; }
+form.stack { display: block; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); align-items: end; }
+.fields > label { min-width: 0; }
+.fields > label > input:not([type="checkbox"]), .fields > label > select { width: 100%; }
+.fields > .check { padding-bottom: 8px; }
+.stack > .muted { margin: var(--space-2) 0 0; }
+.stack > div:last-child { margin-top: var(--space-3); }

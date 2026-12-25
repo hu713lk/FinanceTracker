@@ -6,7 +6,7 @@ import os
 import re
 import sqlite3
 
-from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, report, retirement, sample, settings, targets, version
+from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, income, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, report, retirement, sample, settings, targets, version
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -352,9 +352,10 @@ def _get_assumptions(conn, query, body, id):
 
 def _with_projected(conn, account_id, entry):
     """Says what projections really use, when that is not the typed figure."""
-    total = assumptions.total_monthly_pence(conn, account_id)
+    total = income.monthly_by_year(conn, [account_id], 1, datetime.date.today().isoformat())[account_id][0]
     if total != entry["monthly_contribution_pence"]:
         entry["projected_monthly_pence"] = total
+        entry["from_income"] = account_id in income.affected(conn)
     return entry
 
 
@@ -556,6 +557,41 @@ def _set_retirement(conn, query, body):
     retirement.set_plan(
         conn, body.get("date_of_birth"), ages[0], parse_pence(body.get("spending")),
         _optional_pence(body.get("state_pension")) or 0, ages[1], ages[2])
+    return {"ok": True}
+
+
+def _percent(value, message):
+    if type(value) not in (int, float):
+        raise ValueError(message)
+    return value
+
+
+@route("GET", "/api/income")
+def _income(conn, query, body):
+    today = datetime.date.today().isoformat()
+    plan = retirement.run(conn, today, 0.0)
+    # Pay stops at retirement, so there is no point warning beyond it.
+    years = -(-plan["months_to_retirement"] // 12) if plan["configured"] else 20
+    return income.summary(conn, today, years)
+
+
+@route("PUT", "/api/income")
+def _set_income(conn, query, body):
+    message = "Enter pension percentages as numbers"
+    rise = body.get("pay_rise_percent")
+    income.set_plan(
+        conn, parse_pence(body.get("salary")), _optional_pence(body.get("bonus")) or 0,
+        parse_pence(body.get("spending")), _percent(body.get("pension_percent"), message),
+        _percent(body.get("employer_percent"), message), body.get("pension_type"), body.get("region"),
+        body.get("loan_plan") or None, body.get("postgraduate", False),
+        _account_id(body.get("pension_account_id")), _account_id(body.get("leftover_account_id")),
+        None if rise is None else _percent(rise, "Enter the pay rise as a number"))
+    return {"ok": True}
+
+
+@route("PUT", "/api/income/enabled")
+def _enable_income(conn, query, body):
+    income.set_enabled(conn, body.get("enabled"))
     return {"ok": True}
 
 

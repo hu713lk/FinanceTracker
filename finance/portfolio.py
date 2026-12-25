@@ -1,5 +1,7 @@
 """Every account projected together. Assumptions, not forecasts."""
-from . import assumptions, debt
+import datetime
+
+from . import assumptions, debt, income
 from .accounts import list_accounts
 from .projection import MAX_INFLATION, MAX_RATE, MAX_YEARS, MIN_RATE, project
 
@@ -28,6 +30,8 @@ def project_portfolio(conn, years: int, inflation: float = 0.0, rate_shift: floa
     if set(extra_monthly) - repaid - {a["id"] for a in accounts if not a["is_liability"]}:
         raise ValueError("Choose an account for the extra saving")
 
+    paid_in = income.monthly_by_year(conn, [a["id"] for a in accounts if not a["is_liability"]],
+                                     months // 12, datetime.date.today().isoformat())
     totals = [0] * (months + 1)
     by_type_end = {}
     for account in accounts:
@@ -43,7 +47,8 @@ def project_portfolio(conn, years: int, inflation: float = 0.0, rate_shift: floa
         else:
             saved = assumptions.get(conn, account["id"])
             rate = min(MAX_RATE, max(MIN_RATE, saved["annual_rate"] + rate_shift))
-            monthly = assumptions.total_monthly_pence(conn, account["id"]) + extra_monthly.get(account["id"], 0)
+            extra = extra_monthly.get(account["id"], 0)
+            monthly = [pence + extra for pence in paid_in[account["id"]]]
             values = [point["balance_pence"] for point in project(
                 account["current_pence"], rate, monthly, months // 12,
                 stop_contributions_after_month=stop)]

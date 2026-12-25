@@ -17,17 +17,22 @@ def get(conn, account_id: int) -> dict:
     return {"annual_rate": DEFAULT_RATES[account["type"]], "monthly_contribution_pence": 0}
 
 
-def total_monthly_pence(conn, account_id: int) -> int:
-    """Everything paid in each month: your own saving and an employer's.
+def _rules(conn, account_id: int) -> dict:
+    return recurring.active_monthly(conn, account_id, datetime.date.today().isoformat())
 
-    Regular payments, where there are any, stand in for the typed figures.
-    """
+
+def own_monthly_pence(conn, account_id: int) -> int:
+    """What you pay in yourself. Regular payments, where there are any, stand in for the typed figure."""
     saved = get(conn, account_id)["monthly_contribution_pence"]
-    rules = recurring.active_monthly(conn, account_id, datetime.date.today().isoformat())
-    employer = rules.get("employer")
+    return _rules(conn, account_id).get("employee", saved)
+
+
+def total_monthly_pence(conn, account_id: int) -> int:
+    """Everything paid in each month: your own saving and an employer's."""
+    employer = _rules(conn, account_id).get("employer")
     if employer is None:
         employer = pension.get_employer_contribution(conn, account_id)
-    return rules.get("employee", saved) + employer
+    return own_monthly_pence(conn, account_id) + employer
 
 
 def set(conn, account_id: int, annual_rate: float, monthly_contribution_pence: int) -> None:

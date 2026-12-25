@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+- Income page: UK take-home pay for 2026/27, with pension, student loan and Scottish tax. What is left each
+  month feeds the Portfolio, Goals and Retirement, with a switch on the Portfolio page.
+
 ## 1.0.0
 
 The first numbered release.

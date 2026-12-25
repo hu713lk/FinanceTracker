@@ -75,8 +75,9 @@ async function goalCard(netPence, hasAccounts) {
 /* Portfolio screen */
 
 async function portfolioPage() {
-  const [settings, worth, first] = await Promise.all([
-    api("GET", "/api/settings"), api("GET", "/api/networth"), api("GET", "/api/portfolio?years=0")]);
+  const [settings, worth, first, income] = await Promise.all([
+    api("GET", "/api/settings"), api("GET", "/api/networth"), api("GET", "/api/portfolio?years=0"),
+    api("GET", "/api/income")]);
   const title = h("h1", {}, "Portfolio");
   if (!first.assumptions.length) {
     return [title, card("Nothing to project yet",
@@ -108,6 +109,15 @@ async function portfolioPage() {
   const [stopLabel, stop] = field("Stop contributions after (years)",
     { type: "number", min: 0, max: 60, step: "any", placeholder: "never" });
 
+  // What projections really pay in, where that is not the typed figure.
+  const paidNotes = new Map();
+  const showPaid = (list) => list.forEach((a) => {
+    const el = paidNotes.get(a.account_id);
+    if (el) el.textContent = a.projected_monthly_pence === undefined ? ""
+      : `Projections use ${fmtGBP(a.projected_monthly_pence)} (${a.from_income ? "from your income"
+        : "regular payments and employer"})`;
+  });
+
   let latest = 0;
   let timer;
   async function load() {
@@ -136,6 +146,7 @@ async function portfolioPage() {
       // About five dates across, however long the span.
       drawn.options.scales.x.ticks.stepSize = Math.ceil((drawn.options.scales.x.max - drawn.options.scales.x.min) / 5);
       drawn.update();
+      showPaid(cash.assumptions);
       summary.textContent = `In ${count} ${count === 1 ? "year" : "years"}: ${fmtGBP(cash.end_pence)} ` +
         `(${fmtGBP(today.end_pence)} in today's money)`;
       note.textContent = "";
@@ -160,6 +171,23 @@ async function portfolioPage() {
   }, false);
   real.addEventListener("change", remember);
   inflation.addEventListener("change", remember);
+  const useIncome = h("input", { type: "checkbox", role: "switch", checked: income.configured && income.plan.enabled });
+  useIncome.addEventListener("change", () => act(async () => {
+    try {
+      await api("PUT", "/api/income/enabled", { enabled: useIncome.checked });
+    } catch (err) {
+      useIncome.checked = !useIncome.checked;
+      throw err;
+    }
+    await load();
+  }, false));
+  const incomeRow = income.configured
+    ? h("div", {}, h("div", { class: "toolbar start" }, h("label", { class: "check" }, useIncome, "Include my income"),
+      h("a", { href: "#/income" }, "Edit income")),
+      h("p", { class: "muted" }, "Also changes Goals and Retirement."),
+      income.now.leftover_monthly_pence < 0 && h("p", { class: "warning" },
+        "⚠ You are spending more than you bring in, so nothing left over is added."))
+    : h("p", {}, h("a", { href: "#/income" }, "Add your income"), " to include what you have left each month.");
 
   const rows = first.assumptions.map((a) => {
     const name = h("td", {}, typeIcon(a.type), a.name);
@@ -183,12 +211,13 @@ async function portfolioPage() {
     }, false);
     rate.addEventListener("change", store);
     monthly.addEventListener("change", store);
-    return h("tr", {}, name, h("td", {}, rate), h("td", {}, monthly,
-      a.projected_monthly_pence !== undefined && h("div", { class: "muted" },
-        `Projections use ${fmtGBP(a.projected_monthly_pence)} (regular payments and employer)`)),
+    const paid = h("div", { class: "muted" });
+    paidNotes.set(a.account_id, paid);
+    return h("tr", {}, name, h("td", {}, rate), h("td", {}, monthly, paid),
       h("td", {}, state));
   });
 
+  showPaid(first.assumptions);
   pending.push(load);   // queued after the chart, so the chart exists
   return [title,
     card(null, h("p", { class: "muted" }, DISCLAIMER, " Debts with no monthly payment saved are held flat."),
@@ -196,7 +225,8 @@ async function portfolioPage() {
       h("div", { class: "control" }, h("span", {}, "Years"), years, yearsText),
       h("div", { class: "toolbar" },
         h("label", { class: "check" }, real, "Show in today's money"),
-        h("label", { class: "check" }, "Inflation (%)", inflation))),
+        h("label", { class: "check" }, "Inflation (%)", inflation)),
+      incomeRow),
     card("What if",
       h("div", { class: "control" }, h("span", {}, "Rate change (points)"), shift, shiftText),
       targets.length ? h("form", { onsubmit: (event) => event.preventDefault() },
