@@ -6,7 +6,7 @@ import os
 import re
 import sqlite3
 
-from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, income, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, report, retirement, sample, scenarios, settings, targets, version
+from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, events, forecasts, holdings, income, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, report, retirement, sample, scenarios, settings, spending, targets, version
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -68,7 +68,22 @@ def _version(conn, query, body):
 
 @route("GET", "/api/backups")
 def _list_backups(conn, query, body):
-    return {"backups": backups.list_backups(backups.folder_for(_database(conn)))}
+    path = _database(conn)
+    return {"backups": backups.list_backups(backups.folder_for(path)), "second_folder": backups.second_folder(path)}
+
+
+@route("PUT", "/api/backups/folder")
+def _set_second_folder(conn, query, body):
+    path = _database(conn)
+    backups.set_second_folder(conn, path, body.get("folder"))
+    return {"ok": True, "second_copy": _second_copy(path)}
+
+
+def _second_copy(path) -> str:
+    try:
+        return "made" if backups.copy_to_second(path) else "none"
+    except OSError:
+        return "failed"
 
 
 @route("POST", "/api/backups")
@@ -78,7 +93,7 @@ def _make_backup(conn, query, body):
         made = backups.create_backup(path, backups.folder_for(path), "manual")
     except (OSError, sqlite3.Error):
         raise ValueError("Could not write to the backups folder. Check the disk is not full.")
-    return {"name": os.path.basename(made)}
+    return {"name": os.path.basename(made), "second_copy": _second_copy(path)}
 
 
 @route("GET", r"/api/backups/(?P<name>finance-[0-9]{8}-[0-9]{6}-[a-z0-9-]+\.db)")
@@ -327,9 +342,57 @@ def _post_checkin(conn, query, body):
     balances = body.get("balances")
     if not isinstance(balances, dict):
         raise ValueError("Enter some balances")
-    return checkin.save(conn, body.get("date"),
-                        {_account_id(key): value for key, value in balances.items()},
-                        _by_id(body.get("prices", {})))
+    result = checkin.save(conn, body.get("date"),
+                          {_account_id(key): value for key, value in balances.items()},
+                          _by_id(body.get("prices", {})))
+    forecasts.record(conn, datetime.date.today().isoformat())
+    return result
+
+
+@route("GET", "/api/forecasts")
+def _forecasts(conn, query, body):
+    return forecasts.compare(conn, datetime.date.today().isoformat())
+
+
+@route("GET", "/api/events")
+def _events(conn, query, body):
+    return events.list_all(conn, datetime.date.today().isoformat())
+
+
+@route("POST", "/api/events")
+def _create_event(conn, query, body):
+    return {"id": events.create(
+        conn, datetime.date.today().isoformat(), body.get("kind"), body.get("name"), body.get("date"),
+        _optional_pence(body.get("amount")) or 0, _account_id(body.get("account_id")), body.get("months"))}
+
+
+@route("DELETE", "/api/events/<id>")
+def _delete_event(conn, query, body, id):
+    events.delete(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/events/<id>/restore")
+def _restore_event(conn, query, body, id):
+    events.restore(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/spending")
+def _spending(conn, query, body):
+    return spending.analyse(conn, body.get("files"), body.get("sign", "auto"))
+
+
+@route("PUT", "/api/spending/rule")
+def _spending_rule(conn, query, body):
+    spending.set_rule(conn, body.get("name"), body.get("category"))
+    return {"ok": True}
+
+
+@route("PUT", "/api/income/spending")
+def _income_spending(conn, query, body):
+    income.set_spending(conn, parse_pence(body.get("spending")))
+    return {"ok": True}
 
 
 @route("GET", "/api/presets")
@@ -356,6 +419,8 @@ def _with_projected(conn, account_id, entry):
     if total != entry["monthly_contribution_pence"]:
         entry["projected_monthly_pence"] = total
         entry["from_income"] = account_id in income.affected(conn)
+    if entry.get("type") == "lifetime_isa":
+        entry["bonus_monthly_pence"] = round(min(total, isa.LIFETIME_ALLOWANCE_PENCE / 12) * isa.LIFETIME_BONUS)
     return entry
 
 
@@ -543,20 +608,24 @@ def _restore_recurring(conn, query, body, id):
 @route("GET", "/api/retirement")
 def _retirement(conn, query, body):
     today = datetime.date.today().isoformat()
-    result = retirement.run(conn, today, settings.get(conn)["inflation"] / 100)
+    inflation = settings.get(conn)["inflation"] / 100
+    result = retirement.run(conn, today, inflation)
     if result["configured"]:
         result["plan"] = retirement.get_plan(conn)
+        result["markets"] = retirement.markets(conn, today, inflation, result["plan"])
     return result
 
 
 @route("PUT", "/api/retirement/settings")
 def _set_retirement(conn, query, body):
     ages = [body.get(key) for key in ("retire_age", "state_pension_age", "plan_to_age")]
-    if any(type(age) is not int for age in ages):
+    other_age = body.get("other_pension_age", 65)
+    if any(type(age) is not int for age in ages + [other_age]):
         raise ValueError("Enter ages as whole numbers")
     retirement.set_plan(
         conn, body.get("date_of_birth"), ages[0], parse_pence(body.get("spending")),
-        _optional_pence(body.get("state_pension")) or 0, ages[1], ages[2])
+        _optional_pence(body.get("state_pension")) or 0, ages[1], ages[2],
+        _optional_pence(body.get("other_pension")) or 0, other_age)
     return {"ok": True}
 
 
@@ -569,7 +638,8 @@ def _scenario(body) -> dict:
     return {"name": body.get("name"), "retire_age": body.get("retire_age"),
             "annual_spending_pence": _optional_pence(body.get("spending")),
             "extra_monthly_pence": _optional_pence(body.get("extra_monthly")) or 0,
-            "account_id": _account_id(body.get("account_id")), "rate_shift": body.get("rate_shift", 0)}
+            "account_id": _account_id(body.get("account_id")), "rate_shift": body.get("rate_shift", 0),
+            "then_account_id": _account_id(body.get("then_account_id"))}
 
 
 @route("POST", "/api/scenarios")
@@ -604,9 +674,9 @@ def _percent(value, message):
 @route("GET", "/api/income")
 def _income(conn, query, body):
     today = datetime.date.today().isoformat()
-    plan = retirement.run(conn, today, 0.0)
+    wait = retirement.months_to_retirement(conn, today)
     # Pay stops at retirement, so there is no point warning beyond it.
-    years = -(-plan["months_to_retirement"] // 12) if plan["configured"] else 20
+    years = 20 if wait is None else -(-wait // 12)
     return income.summary(conn, today, years)
 
 
@@ -620,8 +690,20 @@ def _set_income(conn, query, body):
         _percent(body.get("employer_percent"), message), body.get("pension_type"), body.get("region"),
         body.get("loan_plan") or None, body.get("postgraduate", False),
         _account_id(body.get("pension_account_id")), _account_id(body.get("leftover_account_id")),
-        None if rise is None else _percent(rise, "Enter the pay rise as a number"))
+        None if rise is None else _percent(rise, "Enter the pay rise as a number"),
+        _loans(body.get("loans")))
     return {"ok": True}
+
+
+def _loans(sent) -> dict:
+    """Only the loans with a balance typed in."""
+    found = {}
+    for name, loan in (sent if isinstance(sent, dict) else {}).items():
+        balance = _optional_pence(loan.get("balance")) if isinstance(loan, dict) else None
+        if balance is not None:
+            found[name] = {"balance_pence": balance, "written_off": loan.get("written_off"),
+                           "interest_percent": _percent(loan.get("interest"), "Enter the student loan interest rate")}
+    return found
 
 
 @route("PUT", "/api/income/enabled")
@@ -703,10 +785,15 @@ def _portfolio(conn, query, body):
     today = datetime.date.today().isoformat()
     if not math.isfinite(shift):
         raise ValueError("Enter a number for rate_shift")
-    result = portfolio.project_portfolio(
-        conn, _number(query, "years", 20, int),
-        settings.get(conn)["inflation"] / 100 if real == "1" else 0.0,
-        shift / 100, _extra(query.get("extra", "")), stop, retirement.drawing(conn, today))
+    def project(market=None):
+        return portfolio.project_portfolio(
+            conn, _number(query, "years", 20, int),
+            settings.get(conn)["inflation"] / 100 if real == "1" else 0.0,
+            shift / 100, _extra(query.get("extra", "")), stop, retirement.drawing(conn, today), market)
+
+    result = project()
+    if query.get("markets") == "1":
+        result["markets"] = {kind: project(kind)["months"] for kind in ("poor", "good")}
     result["months_to_retirement"] = retirement.months_to_retirement(conn, today)
     result["assumptions"] = []
     for account in accounts.list_accounts(conn):

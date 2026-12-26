@@ -2,7 +2,7 @@ import datetime
 import unittest
 
 from base import DbCase
-from finance import accounts, api, assumptions, csvio, retirement, sample, scenarios, settings
+from finance import accounts, api, assumptions, csvio, debt, retirement, sample, saved, scenarios, settings
 from finance.validate import NotFound
 
 TODAY = datetime.date.today().isoformat()
@@ -128,7 +128,7 @@ class ScenarioTests(DbCase):
     def test_old_deletions_are_dropped(self):
         for n in range(8):
             scenarios.delete(self.conn, scenarios.create(self.conn, "S%d" % n, 55))
-        self.assertEqual([e["name"] for e in scenarios._load(self.conn)], ["S4", "S5", "S6", "S7"])
+        self.assertEqual([e["name"] for e in saved.read(self.conn, scenarios.KEY, [])], ["S4", "S5", "S6", "S7"])
 
     def test_api(self):
         def call(method, path, **body):
@@ -140,17 +140,69 @@ class ScenarioTests(DbCase):
         [found] = call("GET", "/api/scenarios")[1]["scenarios"]
         self.assertEqual(found["settings"], {
             "id": 1, "name": "Frugal", "retire_age": None, "annual_spending_pence": 900_000,
-            "extra_monthly_pence": 120_000, "account_id": self.pot, "account_name": "ISA", "rate_shift": -0.5})
+            "extra_monthly_pence": 120_000, "account_id": self.pot, "account_name": "ISA", "rate_shift": -0.5,
+            "then_account_id": None, "then_account_name": None, "overpaying": False})
         self.assertEqual(call("DELETE", "/api/scenarios/1")[0], 200)
         self.assertEqual(call("DELETE", "/api/scenarios/1")[0], 404)
         self.assertEqual(call("POST", "/api/scenarios/1/restore")[0], 200)
         self.assertEqual(call("POST", "/api/scenarios", name="x", retire_age="55")[0], 400)
 
+    def owe(self, pounds=12_000, apr=0.0, payment=200):
+        loan = accounts.create_account(self.conn, "Mortgage", "mortgage", opening_pence=pounds * 100, date=TODAY)
+        debt.set_terms(self.conn, loan, apr, payment * 100)
+        return loan
+
+    def test_overpaying_and_investing_are_even_when_nothing_grows(self):
+        loan = self.owe()  # clears in 60 months, or 30 with 200 more
+        scenarios.create(self.conn, "Overpay", None, None, 20_000, loan, 0, self.pot)
+        scenarios.create(self.conn, "Invest", None, None, 20_000, self.pot)
+        data = scenarios.compare(self.conn, TODAY)
+        overpay, invest = (s["outcome"] for s in data["scenarios"])
+        for key in ("pot_at_retirement_today_pence", "left_today_pence", "owed_today_pence"):
+            self.assertAlmostEqual(overpay[key], invest[key], delta=2, msg=key)
+        self.assertEqual(invest["pot_at_retirement_today_pence"] - data["current"]["pot_at_retirement_today_pence"],
+                         20_000 * data["current"]["months_to_retirement"])
+
+    def test_overpaying_wins_when_the_debt_costs_more_than_savings_earn(self):
+        loan = self.owe(apr=0.08, payment=250)
+
+        def ahead(outcome):
+            return outcome["pot_at_retirement_today_pence"] - outcome["owed_today_pence"]
+        scenarios.create(self.conn, "Overpay", None, None, 20_000, loan, 0, self.pot)
+        scenarios.create(self.conn, "Invest", None, None, 20_000, self.pot)
+        overpay, invest = (s["outcome"] for s in scenarios.compare(self.conn, TODAY)["scenarios"])
+        self.assertGreater(ahead(overpay), ahead(invest))
+        assumptions.set(self.conn, self.pot, 0.12, 10_000)
+        overpay, invest = (s["outcome"] for s in scenarios.compare(self.conn, TODAY)["scenarios"])
+        self.assertLess(ahead(overpay), ahead(invest))
+
+    def test_a_debt_still_owed_at_retirement(self):
+        loan = self.owe(pounds=60_000)
+        scenarios.create(self.conn, "Overpay", None, None, 10_000, loan, 0, self.pot)
+        data = scenarios.compare(self.conn, TODAY)
+        months = data["current"]["months_to_retirement"]
+        self.assertEqual(data["current"]["owed_today_pence"], 6_000_000 - 20_000 * months)
+        self.assertEqual(data["scenarios"][0]["outcome"]["owed_today_pence"], 6_000_000 - 30_000 * months)
+
+    def test_overpaying_needs_somewhere_for_the_money_after(self):
+        loan = self.owe()
+        with self.assertRaises(ValueError):
+            scenarios.create(self.conn, "Overpay", None, None, 10_000, loan)
+        other = accounts.create_account(self.conn, "Bank", "current_savings", opening_pence=0, date=TODAY)
+        scenarios.create(self.conn, "Overpay", None, None, 10_000, loan, 0, other)
+        accounts.delete_account(self.conn, other)
+        self.assertIn("Choose again", self.only()["problem"])
+
+    def test_poor_markets_are_no_better(self):
+        assumptions.set(self.conn, self.pot, 0.05, 10_000)
+        found = scenarios.compare(self.conn, TODAY)["current"]
+        self.assertLessEqual(found["poor"]["left_today_pence"], found["left_today_pence"])
+
     def test_reset_and_sample_data(self):
         scenarios.create(self.conn, "Early", 55)
         csvio.reset(self.conn)
-        self.assertEqual(scenarios._load(self.conn), [])
-        scenarios._store(self.conn, [{"id": 1, "deleted": False}])
+        self.assertEqual(saved.live(self.conn, scenarios.KEY), [])
+        saved.write(self.conn, scenarios.KEY, [{"id": 1, "deleted": False}])
         with self.assertRaises(ValueError):
             sample.load(self.conn, TODAY)
 

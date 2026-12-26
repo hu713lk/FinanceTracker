@@ -26,7 +26,7 @@ def load(conn, today: str) -> None:
         # Leaving sample mode wipes everything, so anything of the user's, even deleted, blocks it.
         used = any(conn.execute("SELECT 1 FROM %s LIMIT 1" % table).fetchone() for table in _YOUR_DATA)
         plans = conn.execute("SELECT 1 FROM settings WHERE key IN "
-                             "('retirement_plan', 'allocation_target', 'income_plan', 'scenarios')")
+                             "('retirement_plan', 'allocation_target', 'income_plan', 'scenarios', 'events')")
         if used or plans.fetchone():
             raise ValueError(_MESSAGE)
         with conn:  # flagged first, so a half-loaded app can still be left

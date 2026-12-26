@@ -4,7 +4,7 @@ import json
 
 from . import drawdown, income, isa, settings
 from .accounts import list_accounts
-from .portfolio import asset_values
+from .portfolio import MARKET_CRASH, MARKET_SHIFT, asset_values, shortfalls
 from .validate import check_date, whole_months
 
 _KEY = "retirement_plan"
@@ -13,12 +13,14 @@ _WITHDRAWAL_RATE = 0.04  # shown as an illustration only
 
 def get_plan(conn):
     row = conn.execute("SELECT value FROM settings WHERE key = ?", (_KEY,)).fetchone()
-    return json.loads(row[0]) if row else None
+    # Plans saved before 1.4.0 have no other pension.
+    return dict({"other_pension_annual_pence": 0, "other_pension_age": 65}, **json.loads(row[0])) if row else None
 
 
 def set_plan(conn, date_of_birth: str, retire_age: int, annual_spending_pence: int,
              state_pension_annual_pence: int = 0, state_pension_age: int = 67,
-             plan_to_age: int = 95) -> None:
+             plan_to_age: int = 95, other_pension_annual_pence: int = 0,
+             other_pension_age: int = 65) -> None:
     today = datetime.date.today().isoformat()
     if check_date(date_of_birth) >= today or whole_months(date_of_birth, today) > 120 * 12:
         raise ValueError("Enter your date of birth")
@@ -28,12 +30,15 @@ def set_plan(conn, date_of_birth: str, retire_age: int, annual_spending_pence: i
         raise ValueError("Plan to an age after you retire, up to 120")
     if not 50 <= state_pension_age <= 100:
         raise ValueError("State pension age must be between 50 and 100")
-    if annual_spending_pence < 0 or state_pension_annual_pence < 0:
+    if not 50 <= other_pension_age <= 100:
+        raise ValueError("Final salary pension age must be between 50 and 100")
+    if min(annual_spending_pence, state_pension_annual_pence, other_pension_annual_pence) < 0:
         raise ValueError("Amounts cannot be negative")
     plan = {"date_of_birth": date_of_birth, "retire_age": retire_age,
             "annual_spending_pence": annual_spending_pence,
             "state_pension_annual_pence": state_pension_annual_pence,
-            "state_pension_age": state_pension_age, "plan_to_age": plan_to_age}
+            "state_pension_age": state_pension_age, "plan_to_age": plan_to_age,
+            "other_pension_annual_pence": other_pension_annual_pence, "other_pension_age": other_pension_age}
     with conn:
         conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (_KEY, json.dumps(plan)))
 
@@ -67,12 +72,16 @@ def drawing(conn, today: str, inflation: float = None, plan: dict = None):
 
     def after(age):
         return max(0, age * 12 - start)
+    now = start - wait
     return {"start_month": wait,
+            "bonus_months": max(0, isa.LIFETIME_BONUS_UNTIL_AGE * 12 - now),
             "open_months": {"pension": after(_pension_age(plan, today)),
                             "lifetime_isa": after(drawdown.LIFETIME_ISA_AGE)},
             "terms": {"spending_pence": plan["annual_spending_pence"],
                       "state_pension_pence": plan["state_pension_annual_pence"],
                       "state_pension_month": after(plan["state_pension_age"]), "inflation": inflation,
+                      "other_pension_pence": plan["other_pension_annual_pence"],
+                      "other_pension_month": after(plan["other_pension_age"]),
                       "region": pay["region"] if pay else "england",
                       "tax_year": int(isa.tax_year_label(today)[:4])}}
 
@@ -87,7 +96,7 @@ def run(conn, today: str, inflation: float) -> dict:
 
 
 def outlook(conn, today: str, inflation: float, plan: dict, rate_shift: float = 0.0,
-            extra_monthly: dict = None) -> dict:
+            extra_monthly: dict = None, market: str = None, flows: dict = None) -> dict:
     """How this plan turns out. `series` starts at retirement, and `ahead` today."""
     terms = drawing(conn, today, inflation, plan)
     wait = terms["start_month"]
@@ -102,7 +111,8 @@ def outlook(conn, today: str, inflation: float, plan: dict, rate_shift: float = 
         return None if month is None else round((start + month) / 12, 1)
 
     assets = [a for a in list_accounts(conn) if a["type"] in drawdown.LIQUID_TYPES]
-    values, outcome = asset_values(conn, assets, wait + months, rate_shift, extra_monthly, drawing=terms)
+    values, outcome, short = asset_values(conn, assets, wait + months, rate_shift, extra_monthly,
+                                          drawing=terms, market=market, flows=flows)
     totals = [sum(balances) for balances in zip(*values.values())] or [0] * (wait + months + 1)
     pot = totals[wait]
     ahead = [{"age": round((now + month) / 12, 4), "balance_today_pence": real(max(0, total), month)}
@@ -116,7 +126,25 @@ def outlook(conn, today: str, inflation: float, plan: dict, rate_shift: float = 
         "tax_today_pence": outcome["tax_today_pence"], "region": terms["terms"]["region"],
         "pension_age": _pension_age(plan, today),
         "lasts_to_plan_age": gap is None and (depleted is None or depleted >= months),
-        "series": ahead[wait:], "ahead": ahead,
+        "series": ahead[wait:], "ahead": ahead, "short_events": shortfalls(short),
         "state_pension_start_age": plan["state_pension_age"],
         "sustainable_income_today_pence": round(max(0, real(pot, wait)) * _WITHDRAWAL_RATE),
     }
+
+
+def yearly(ahead: list) -> list:
+    """A point a year, and the last, is plenty for a chart."""
+    return ahead[:-1][::12] + ahead[-1:]
+
+
+def markets(conn, today: str, inflation: float, plan: dict, rate_shift: float = 0.0, extra_monthly: dict = None,
+            flows: dict = None, kinds: tuple = ("poor", "good")) -> dict:
+    """The same plan if investments do worse or better."""
+    result = {"shift_percent": MARKET_SHIFT * 100, "crash_percent": MARKET_CRASH * 100}
+    for kind in kinds:
+        found = outlook(conn, today, inflation, plan, rate_shift, extra_monthly, kind, flows)
+        result[kind] = {key: found[key] for key in (
+            "depleted_age", "gap_from_age", "gap_to_age", "lasts_to_plan_age")}
+        result[kind].update(points=yearly(found["ahead"]),
+                            left_today_pence=found["ahead"][-1]["balance_today_pence"])
+    return result

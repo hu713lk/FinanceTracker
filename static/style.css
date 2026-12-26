@@ -122,9 +122,14 @@ h3 { font-size: 1rem; margin: var(--space-3) 0 var(--space-2); }
 form.stack { display: block; }
 .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); align-items: end; }
 .fields > label { min-width: 0; }
+.fields[hidden], label[hidden] { display: none; }
+.path { overflow-wrap: anywhere; }
 .fields > label > input:not([type="checkbox"]), .fields > label > select { width: 100%; }
 .fields > .check { padding-bottom: 8px; }
 .stack > .muted { margin: var(--space-2) 0 0; }
 .stack > div:last-child { margin-top: var(--space-3); }
 
+#subnav { padding: 6px 16px; background: var(--page); }
+#subnav[hidden] { display: none; }
+#subnav a { padding: 4px 12px; }
 .compare th, .compare td { vertical-align: top; min-width: 130px; padding-right: 16px; }

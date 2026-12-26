@@ -211,6 +211,12 @@ def _weekly_backup(db_path: str, warnings: list) -> None:
     except Exception:  # a backup problem must not stop the app
         traceback.print_exc()
         warnings.append("Could not make an automatic backup. Check the backups folder and disk space.")
+    try:
+        backups.copy_to_second(db_path)
+    except Exception:
+        traceback.print_exc()
+        warnings.append("Could not copy the latest backup to your second folder. Check it is connected. "
+                        "The app tries again each time it starts.")
 
 
 def make_server(db_path: str, port: int = 8765) -> ThreadingHTTPServer:

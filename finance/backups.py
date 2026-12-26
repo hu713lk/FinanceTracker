@@ -57,6 +57,66 @@ def create_backup(db_path: str, backup_dir: str, label: str = "auto") -> str:
     return path
 
 
+SECOND_KEY = "backup_folder"
+_SECOND_NAME = "Finance Tracker backups"  # our own folder inside theirs, so tidying up touches nothing else
+
+
+def second_folder(db_path: str):
+    """The folder the user chose for a second copy, or None."""
+    with closing(db.connect(db_path)) as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (SECOND_KEY,)).fetchone()
+    return row[0] if row else None
+
+
+def set_second_folder(conn, db_path: str, folder: str) -> None:
+    folder = (folder if isinstance(folder, str) else "").strip().strip('"')
+    if not folder:
+        with conn:
+            conn.execute("DELETE FROM settings WHERE key = ?", (SECOND_KEY,))
+        return
+    if not os.path.isabs(folder) or not os.path.isdir(folder):
+        raise ValueError("That folder was not found. Paste its full address, such as E:\\Backups")
+    folder = os.path.realpath(folder)
+    home = os.path.realpath(os.path.dirname(os.path.abspath(db_path)))
+    if os.path.normcase(folder + os.sep).startswith(os.path.normcase(home + os.sep)):
+        raise ValueError("Choose a folder away from the app's own data, ideally on another disk")
+    try:
+        inside = os.path.join(folder, _SECOND_NAME)
+        os.makedirs(inside, exist_ok=True)
+        with tempfile.TemporaryFile(dir=inside):
+            pass
+    except OSError:
+        raise ValueError("The app cannot save to that folder. Choose another.")
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (SECOND_KEY, folder))
+
+
+def copy_to_second(db_path: str) -> bool:
+    """Copies the newest backup across if it is not there yet, so a missed one is caught up later.
+
+    False without a second folder. Raises OSError if the folder cannot be reached.
+    """
+    folder = second_folder(db_path)
+    newest = list_backups(folder_for(db_path))[:1]
+    if not folder or not newest:
+        return False
+    if not os.path.isdir(folder):  # never make it, since an unplugged drive would go unnoticed
+        raise FileNotFoundError(folder)
+    inside = os.path.join(folder, _SECOND_NAME)
+    os.makedirs(inside, exist_ok=True)
+    target = os.path.join(inside, newest[0]["name"])
+    if not os.path.exists(target):
+        partial = target + ".partial"
+        try:
+            shutil.copyfile(os.path.join(folder_for(db_path), newest[0]["name"]), partial)
+            os.replace(partial, target)
+        finally:
+            if os.path.exists(partial):
+                os.remove(partial)
+        rotate(inside)
+    return True
+
+
 def list_backups(backup_dir: str) -> "list[dict]":
     """Newest first."""
     found = []

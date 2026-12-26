@@ -32,6 +32,33 @@ function incomeForm(plan, accounts) {
   const savers = accounts.filter((a) => !a.is_liability && a.type !== "property");
   const [intoLabel, into] = select("Put what is left into", [["", "Nowhere"], ...savers.map((a) => [a.id, a.name])],
     known(savers, p.leftover_account_id));
+  // Optional: with a balance, projections stop the repayments once it is paid off or written off.
+  const balances = [["plan", "Student loan"], ["postgraduate", "Postgraduate loan"]].map(([key, title]) => {
+    const saved = (p.loan_balances || {})[key];
+    const [balanceLabel, balance] = money(`${title} still owed (£, optional)`, null,
+      { value: saved ? priceText(saved.balance_pence) : "" });
+    const [interestLabel, interest] = field("Interest a year (%)", { type: "number", min: 0, max: 20, step: "any",
+      value: saved ? saved.interest_percent : "" });
+    const [endLabel, end] = field("Written off in April of (optional)", { type: "number", min: 2000, max: 2100,
+      value: saved ? saved.written_off : "", placeholder: "e.g. 2050" });
+    const row = h("div", { class: "fields" }, balanceLabel, interestLabel, endLabel);
+    return { key, row, read: () => ({ balance: balance.value,
+      interest: interest.value.trim() ? Number(interest.value) : null,
+      written_off: end.value.trim() ? Number(end.value) : null }) };
+  });
+  const loanNote = h("p", { class: "muted" }, "Your balance and interest rate are in your student loan account. Without a " +
+    "balance, repayments carry on for as long as you earn enough. Plan 1 loans are usually written off 25 years after the " +
+    "April you were first due to repay, Plan 2, Plan 4 and postgraduate loans after 30, and Plan 5 after 40. ",
+    h("a", { href: "https://www.gov.uk/repaying-your-student-loan/when-your-student-loan-gets-written-off-or-cancelled",
+      target: "_blank", rel: "noopener noreferrer" }, "Check on GOV.UK"), ".");
+  const showLoans = () => {
+    balances[0].row.hidden = !loan.value;
+    balances[1].row.hidden = !postgraduate.checked;
+    loanNote.hidden = !loan.value && !postgraduate.checked;
+  };
+  loan.addEventListener("change", showLoans);
+  postgraduate.addEventListener("change", showLoans);
+  showLoans();
   const [riseLabel, rise] = percent("Pay rise a year (%, optional)", p.pay_rise_percent ?? "",
     { max: 20, placeholder: "none" });
 
@@ -46,11 +73,13 @@ function incomeForm(plan, accounts) {
       postgraduate: postgraduate.checked, pension_percent: number(own, "your pension percentage"),
       employer_percent: number(employer, "your employer's percentage"), pension_type: way.value,
       pension_account_id: pension.value, spending: spend.value, leftover_account_id: into.value,
-      pay_rise_percent: rise.value.trim() ? Number(rise.value) : null }));
+      pay_rise_percent: rise.value.trim() ? Number(rise.value) : null,
+      loans: Object.fromEntries(balances.filter((b) => !b.row.hidden).map((b) => [b.key, b.read()])) }));
   } },
     h("h3", {}, "Pay"),
     h("div", { class: "fields" }, salaryLabel, bonusLabel, regionLabel, loanLabel,
       h("label", { class: "check" }, postgraduate, "Postgraduate loan as well")),
+    balances.map((b) => b.row), loanNote,
     h("h3", {}, "Pension"),
     h("div", { class: "fields" }, ownLabel, employerLabel, wayLabel, pensionLabel),
     h("p", { class: "muted" }, "Your payslip or employer can tell you which way you pay. For relief at source, enter the " +
@@ -58,6 +87,7 @@ function incomeForm(plan, accounts) {
       "account you choose."),
     h("h3", {}, "What you do with it"),
     h("div", { class: "fields" }, spendLabel, intoLabel, riseLabel),
+    h("p", {}, "Not sure what you spend? ", h("a", { href: "#/spending" }, "Work it out from your bank statements"), "."),
     h("p", { class: "muted" }, "Leave out of spending anything already paid into an account here, and payments saved on " +
       "a card, loan or mortgage. Those are taken off for you. With a pay rise, spending goes up by the inflation rate " +
       "on the Portfolio page. Without one, pay and spending both stay as they are."),
@@ -83,6 +113,10 @@ function takeHomeCard(data) {
       (plan.loan_plan || plan.postgraduate) && row("Student loan", -pay.loan_pence),
       plan.pension_percent > 0 && row("Your pension", -pay.pension_paid_pence),
       row("Take-home", pay.take_home_pence, true))),
+    Object.entries(data.loan_ends).map(([name, end]) => h("p", {},
+      `${name === "plan" ? "Student loan" : "Postgraduate loan"}: `, !end ? "not cleared within 60 years at this rate."
+        : `${end.how === "repaid" ? "paid off" : "written off"} ${end.years ? `in about ${plural(end.years, "year")}`
+          : "within a year"}. Projections add what that frees up.`)),
     plan.pension_type === "relief_at_source" && plan.pension_percent > 0 && h("p", { class: "muted" },
       `Your provider adds tax relief, so ${fmtGBP(pay.pension_saved_pence)} a year reaches your pension. If you pay ` +
       "more than 20% tax you can claim the rest back from HMRC. That is not included."));
@@ -111,7 +145,7 @@ function leftoverCard(data) {
       commitments.map((c) => row(DEBT_TYPES.includes(c.type) ? `${c.name} payment` : `Paid into ${c.name}`,
         -c.monthly_pence)),
       h("tr", {}, h("th", {}, "Left over"), h("th", { class: "money" }, fmtGBP(left)))),
-    left >= 0 && rises && rises.length > 1 && h("p", { class: "muted" }, "With your pay rise and inflation: " +
+    left >= 0 && rises && rises.length > 1 && h("p", { class: "muted" }, (plan.pay_rise_percent === null ? "As your student loan ends: " : "With your pay rise and inflation: ") +
       [1, 5, 10, 20].filter((n) => n < rises.length)
         .map((n) => `${fmtGBP(rises[n])} a month in ${plural(n, "year")}`).join(", ") + "."),
     data.over_isa_allowance && h("p", { class: "warning" }, "⚠ This would pay more into ISAs than one year's allowance."));
@@ -148,7 +182,7 @@ async function incomePage() {
         "and then rise with inflation. Most student loan thresholds rise with inflation sooner.",
       "From April 2029, salary sacrifice over £2,000 a year pays National Insurance.",
       "Pay stops at the retirement age saved on the Retirement page, if there is one. Where you live is used for tax there too.",
-      "Student loans are repaid for as long as you earn enough. The app does not know when yours will be paid off.",
+      "Student loans are repaid for as long as you earn enough, or until the balance you enter is paid off or written off.",
       "Left out: self-employment, dividends, rental income, second jobs, a partner's income and benefits.",
     ].map((text) => h("li", {}, text))))];
 }

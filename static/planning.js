@@ -138,22 +138,32 @@ function retirementForm(plan) {
   const [stateLabel, state] = field("State pension a year (£)", { inputmode: "decimal",
     value: value(plan && plan.state_pension_annual_pence) });
   const [ageLabel, stateAge] = number("State pension age", plan ? plan.state_pension_age : 67);
+  const [otherLabel, other] = field("Final salary pension a year, before tax (£, optional)", { inputmode: "decimal",
+    value: value(plan && plan.other_pension_annual_pence) });
+  const [otherAgeLabel, otherAge] = number("Paid from age", plan ? plan.other_pension_age : 65);
   const [toLabel, to] = number("Plan to age", plan ? plan.plan_to_age : 95);
   return card("Your plan",
     form(() => api("PUT", "/api/retirement/settings", {
       date_of_birth: parseDate(born.value), retire_age: Number(retire.value), spending: spend.value,
-      state_pension: state.value, state_pension_age: Number(stateAge.value), plan_to_age: Number(to.value) }),
-      bornLabel, retireLabel, spendLabel, stateLabel, ageLabel, toLabel,
+      state_pension: state.value, state_pension_age: Number(stateAge.value), plan_to_age: Number(to.value),
+      other_pension: other.value, other_pension_age: Number(otherAge.value) }),
+      bornLabel, retireLabel, spendLabel, stateLabel, ageLabel, otherLabel, otherAgeLabel, toLabel,
       h("button", { class: "primary" }, "Save plan")),
     h("p", { class: "muted" }, "Find your state pension figure on the ",
       h("a", { href: STATE_PENSION_URL, target: "_blank", rel: "noopener noreferrer" },
-        "government's state pension forecast"), ". Left empty, it counts as £0. Include any rent, mortgage or loan payments you would still have in your spending."));
+        "government's state pension forecast"), ". Left empty, it counts as £0. Include any rent, mortgage or loan payments you would still have in your spending."),
+    h("p", { class: "muted" }, "A final salary or career average pension pays an income for life. Enter it in today's money. " +
+      "Do not add it as an account too. Anything it pays before you retire is left out."));
 }
 
 function outlookVerdict(data, planTo) {
   if (data.gap_from_age !== null) return "Not all your money can be reached in time";
   return data.lasts_to_plan_age ? `Lasts past ${planTo}` : `Money lasts to age ${Math.floor(data.depleted_age)}`;
 }
+
+const marketNote = (m) => `Poor markets: investments and pensions grow ${m.shift_percent} points a year less, and fall ` +
+  `${m.crash_percent}% as you retire. Good markets: they grow ${m.shift_percent} points more. Cash is not affected. These ` +
+  "are examples, not the worst or best that could happen.";
 
 async function retirementPage() {
   const data = await api("GET", "/api/retirement");
@@ -167,6 +177,10 @@ async function retirementPage() {
     lines.push({ label: `Runs out at ${Math.floor(data.depleted_age)}`, colour: "--series-2",
       data: [{ x: data.depleted_age, y: 0 }] });
   }
+  const { poor, good } = data.markets;
+  const market = (label, colour, outcome) => ({ label, colour, dash: true, data: outcome.points
+    .filter((p) => p.age >= data.series[0].age).map((p) => ({ x: p.age, y: p.balance_today_pence })) });
+  lines.push(market("Good markets", "--series-3", good), market("Poor markets", "--series-4", poor));
   const [chart] = lineChart("Pot in today's money by age", lines, (age) => `Age ${Math.round(age)}`, "nearest");
   const wait = data.months_to_retirement;
   const early = data.gap_from_age !== null;
@@ -178,12 +192,20 @@ async function retirementPage() {
         `${plural(wait % 12, "month")}.` : "Retiring now."),
       h("p", { class: data.lasts_to_plan_age ? "percent good" : "percent bad" }, outlookVerdict(data, plan.plan_to_age)),
       early && h("p", { class: "warning", role: "alert" }, `⚠ From age ${Math.floor(data.gap_from_age)} to about ` +
-        `${Math.ceil(data.gap_to_age)}, the money you can use does not cover your spending. Pensions open at ` +
+        `${Math.ceil(data.gap_to_age)}, the money you can use does not cover all your spending. Pensions open at ` +
         `${data.pension_age} and Lifetime ISAs at 60.` + (data.depleted_age === null ? ""
         : ` After that, money lasts to age ${Math.floor(data.depleted_age)}.`)),
       h("p", {}, `Tax over your retirement: about ${fmtGBP(data.tax_today_pence)} in today's money. ` +
         "It is already taken off."),
+      data.short_events.map((e) => h("p", { class: "warning" },
+        `⚠ “${e.name}” costs ${fmtGBP(e.short_pence)} more than its account would have.`)),
       chart,
+      h("h3", {}, "If markets do better or worse"),
+      h("table", {}, [["Poor markets", poor], ["Good markets", good]].map(([name, outcome]) => h("tr", {},
+        h("th", { scope: "row" }, name),
+        h("td", {}, h("strong", { class: outcome.lasts_to_plan_age ? "good" : "bad" },
+          outlookVerdict(outcome, plan.plan_to_age)))))),
+      h("p", { class: "muted" }, marketNote(data.markets)),
       h("p", {}, `Illustrative income at 4% of the pot: ${fmtGBP(data.sustainable_income_today_pence)} ` +
         "a year in today's money, before tax and any state pension."),
       h("p", {}, h("a", { href: "#/scenarios" }, "Compare with another plan"),
@@ -197,14 +219,14 @@ async function retirementPage() {
       `Pensions open at ${data.pension_age} and Lifetime ISAs at 60. Some pension schemes have other ages.`,
       "Tax bands stay put until April 2031, then rise with inflation.",
       "Contributions stop when you retire.",
-      "The state pension is assumed to rise with inflation.",
+      "The state pension and any final salary pension are assumed to rise with inflation.",
+      "Your events are included, in today's money.",
     ].map((text) => h("li", {}, text)))),
     card("What this leaves out", h("ul", {}, [
       "Tax on savings interest, dividends and selling investments outside an ISA or pension.",
-      "Pensions that pay a set income for life, such as final salary schemes.",
       "The tapered annual allowance and carry-forward.",
       "Property and debts: only cash, investments, pensions and other holdings make the pot.",
-      "Markets going up and down: each account grows at one steady rate.",
+      "Markets going up and down from year to year: each line grows at one steady rate, apart from the fall in poor markets.",
     ].map((text) => h("li", {}, text))))];
 }
 

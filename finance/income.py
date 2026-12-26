@@ -8,6 +8,7 @@ from .validate import require
 KEY = "income_plan"
 _AMOUNTS = ("salary_pence", "bonus_pence", "spending_monthly_pence")
 _PERCENTS = ("pension_percent", "employer_percent")
+LOANS = ("plan", "postgraduate")
 
 
 def get_plan(conn):
@@ -28,12 +29,13 @@ def set_plan(conn, salary_pence: int, bonus_pence: int = 0, spending_monthly_pen
              pension_percent: float = 0, employer_percent: float = 0,
              pension_type: str = "salary_sacrifice", region: str = "england", loan_plan: str = None,
              postgraduate: bool = False, pension_account_id: int = None, leftover_account_id: int = None,
-             pay_rise_percent: float = None) -> None:
+             pay_rise_percent: float = None, loan_balances: dict = None) -> None:
     plan = {"salary_pence": salary_pence, "bonus_pence": bonus_pence,
             "spending_monthly_pence": spending_monthly_pence, "pension_percent": pension_percent,
             "employer_percent": employer_percent, "pension_type": pension_type, "region": region,
             "loan_plan": loan_plan, "postgraduate": postgraduate, "pension_account_id": pension_account_id,
-            "leftover_account_id": leftover_account_id, "pay_rise_percent": pay_rise_percent}
+            "leftover_account_id": leftover_account_id, "pay_rise_percent": pay_rise_percent,
+            "loan_balances": _check_loans(loan_balances or {})}
     if any(plan[key] < 0 for key in _AMOUNTS):
         raise ValueError("Amounts cannot be negative")
     if not all(_is_number(plan[key]) and 0 <= plan[key] <= 100 for key in _PERCENTS):
@@ -55,6 +57,28 @@ def set_plan(conn, salary_pence: int, bonus_pence: int = 0, spending_monthly_pen
         raise ValueError("Choose a savings, investment or pension account for what is left over")
     before = get_plan(conn)
     _store(conn, dict(plan, enabled=before["enabled"] if before else True))
+
+
+def _check_loans(balances: dict) -> dict:
+    """{"plan" or "postgraduate": {"balance_pence", "interest_percent", "written_off"}}, for those known."""
+    for name, loan in balances.items():
+        if name not in LOANS or loan["balance_pence"] < 0:
+            raise ValueError("Loan balances cannot be negative")
+        if not (_is_number(loan["interest_percent"]) and 0 <= loan["interest_percent"] <= 20):
+            raise ValueError("Student loan interest must be between 0% and 20%")
+        if loan["written_off"] is not None and not (
+                type(loan["written_off"]) is int and 2000 <= loan["written_off"] <= 2100):
+            raise ValueError("Enter the year a loan is written off, such as 2050")
+    return balances
+
+
+def set_spending(conn, monthly_pence: int) -> None:
+    plan = get_plan(conn)
+    if plan is None:
+        raise ValueError("Add your income first")
+    if monthly_pence < 0:
+        raise ValueError("Amounts cannot be negative")
+    _store(conn, dict(plan, spending_monthly_pence=monthly_pence))
 
 
 def set_enabled(conn, enabled: bool) -> None:
@@ -110,6 +134,22 @@ def _pay(plan: dict, growth: float = 1.0, bonus: bool = True, **year) -> dict:
         plan["postgraduate"], **year)
 
 
+def _repay(loan: dict, yearly_pence: int, tax_year: int) -> int:
+    """What this year's repayments really come to. Changes the balance."""
+    if loan["written_off"] is not None and tax_year >= loan["written_off"]:
+        loan["balance_pence"] = 0
+        loan["ended"] = loan["ended"] or "written_off"
+    paid = 0.0
+    for _ in range(12):
+        balance = loan["balance_pence"] * (1 + loan["interest_percent"] / 1200)
+        repayment = min(balance, yearly_pence / 12)
+        loan["balance_pence"] = balance - repayment
+        paid += repayment
+    if loan["balance_pence"] < 1:
+        loan["ended"] = loan["ended"] or "repaid"
+    return round(paid)
+
+
 def _years(plan: dict, commitments: list, count: int, today: str, inflation: float) -> list:
     """Average monthly figures for each year from today, before any is held at zero.
 
@@ -118,6 +158,7 @@ def _years(plan: dict, commitments: list, count: int, today: str, inflation: flo
     rise = plan["pay_rise_percent"]
     result = []
     pay = None
+    loans = {name: dict(loan, ended=None) for name, loan in plan.get("loan_balances", {}).items()}
     for n in range(count):
         growth = 1.0 if rise is None else (1 + rise / 100) ** n
         if rise is not None:
@@ -125,11 +166,18 @@ def _years(plan: dict, commitments: list, count: int, today: str, inflation: flo
             pay = _pay(plan, growth, tax_year=year, inflation=inflation)
         elif pay is None:
             pay = _pay(plan)
+        this_year = pay
+        for name, loan in loans.items():
+            due = pay["loans_pence"].get(name, 0)
+            paid = min(due, _repay(loan, due, max(tax.BASE_YEAR, _tax_year(today)) + n))
+            this_year = dict(this_year, loan_pence=this_year["loan_pence"] - due + paid,
+                             take_home_pence=this_year["take_home_pence"] + due - paid)
         spending = plan["spending_monthly_pence"] * (1.0 if rise is None else (1 + inflation) ** n)
         committed = sum(c["monthly_pence"] for c in commitments if c["months"] is None or c["months"] > 12 * n)
         employer = plan["salary_pence"] * growth * plan["employer_percent"] / 100
         result.append({
-            "pay": pay, "take_home_monthly_pence": round(pay["take_home_pence"] / 12),
+            "pay": this_year, "take_home_monthly_pence": round(this_year["take_home_pence"] / 12),
+            "loans_ended": {name: loan["ended"] for name, loan in loans.items() if loan["ended"]},
             "spending_monthly_pence": round(spending), "committed_monthly_pence": committed,
             "own_pension_monthly_pence": round(pay["pension_saved_pence"] / 12),
             "employer_monthly_pence": round(employer / 12)})
@@ -146,6 +194,16 @@ def _added(ahead: list) -> list:
     """
     left = [y["leftover_monthly_pence"] for y in ahead]
     return [0] * len(left) if left[0] < 0 else [max(0, pence) for pence in left]
+
+
+def _loan_ends(conn, plan: dict, today: str) -> dict:
+    """{loan: {"years", "how"}} for each with a balance, or None if not within 60 years."""
+    years = _years(plan, [], 60, today, settings.get(conn)["inflation"] / 100) if plan.get("loan_balances") else []
+    ends = {}
+    for name in plan.get("loan_balances", {}):
+        n = next((n for n, year in enumerate(years) if name in year["loans_ended"]), None)
+        ends[name] = None if n is None else {"years": n, "how": years[n]["loans_ended"][name]}
+    return ends
 
 
 def _setup(conn, plan: dict) -> tuple:
@@ -206,6 +264,7 @@ def summary(conn, today: str, years: int = 20) -> dict:
         leftover_account=into and {"id": into["id"], "name": into["name"]},
         # Only worth saying when this year is fine; otherwise the warning is about now.
         overspend_in_years=next((n for n, y in enumerate(ahead) if y["leftover_monthly_pence"] < 0), None),
-        leftover_by_year=_added(ahead) if plan["pay_rise_percent"] is not None else None,
+        leftover_by_year=_added(ahead) if plan["pay_rise_percent"] is not None or plan.get("loan_balances") else None,
+        loan_ends=_loan_ends(conn, plan, today),
         over_pension_allowance=pension_yearly > settings.get(conn)["pension_annual_allowance_pence"],
         over_isa_allowance=isa_yearly > isa.ALLOWANCE_PENCE)

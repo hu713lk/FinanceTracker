@@ -256,7 +256,7 @@ async function dashboard() {
     }));
   // Once balances exist, "Coming up" says when the next check-in is due.
   return [heading, saved, checkin.days_since_update === null && reminder(null, accounts),
-    await comingUpCard(accounts), tiles, await investmentsCard(),
+    await comingUpCard(accounts), tiles, await onPlanCard(), await investmentsCard(),
     propertiesCard(accounts), goals, card("Net worth over time", history), card("By type", breakdown)];
 }
 
@@ -483,6 +483,13 @@ async function isaPage() {
     h("p", { class: "muted" }, `used of ${fmtGBP(data.allowance_pence)}. ${fmtGBP(data.remaining_pence)} remaining.`),
     data.over_allowance && h("p", { class: "warning" },
       `Warning: you are ${fmtGBP(data.used_pence - data.allowance_pence)} over the ISA allowance.`));
+  const { lifetime } = data;
+  const lifetimeCard = lifetime && card("Lifetime ISA",
+    h("p", {}, `${fmtGBP(lifetime.used_pence)} paid in of the ${fmtGBP(lifetime.allowance_pence)} yearly limit, ` +
+      `for a government bonus of ${fmtGBP(lifetime.bonus_pence)}. Both count within the tax year ${data.tax_year}.`),
+    lifetime.over_allowance && h("p", { class: "warning" },
+      `⚠ You are ${fmtGBP(lifetime.used_pence - lifetime.allowance_pence)} over the Lifetime ISA limit.`),
+    h("p", { class: "muted" }, "Record only what you pay in, not the bonus. It is part of your overall ISA allowance."));
   if (!data.by_account.length) {
     return [h("h1", {}, "ISA allowance"), summary, card("No ISA accounts yet",
       h("p", {}, h("a", { href: "#/accounts" }, "Add a Cash, Stocks and shares or Lifetime ISA")))];
@@ -490,7 +497,7 @@ async function isaPage() {
   const [accountLabel, account] = select("ISA account", data.by_account.map((a) => [a.account_id, a.name]));
   const [dateLabel, date] = field("Date", { value: todayText(), required: true });
   const [amountLabel, amount] = field("Amount (£)", { inputmode: "decimal", required: true });
-  return [h("h1", {}, "ISA allowance"), summary,
+  return [h("h1", {}, "ISA allowance"), summary, lifetimeCard,
     card("By account", h("table", {}, data.by_account.map((a) => h("tr", {},
       h("td", {}, a.name), h("td", { class: "money" }, fmtGBP(a.used_pence)))))),
     card("Add contribution",
@@ -612,7 +619,7 @@ async function settingsPage() {
         h("button", { type: "button", "aria-label": `Restore ${item.name}`,
           onclick: () => act(() => api("POST", `/api/${item.kind}/${item.id}/restore`)) }, "Restore")))
         : h("p", {}, "Nothing to restore.")),
-    card("Reset", h("p", {}, "Deletes every account, balance, contribution, holding, pot, goal, note and plan, and your income. Back up first."),
+    card("Reset", h("p", {}, "Deletes every account, balance, contribution, holding, pot, goal, note, event, scenario and plan, and your income. Back up first."),
       form(async () => {
         await api("POST", "/api/reset", { confirm: confirmWord.value });
         document.getElementById("toasts").replaceChildren();
@@ -803,6 +810,8 @@ const ROUTES = [
   [/^#\/portfolio$/, portfolioPage],
   [/^#\/retirement$/, retirementPage],
   [/^#\/scenarios(?:\/(\d+))?$/, scenariosPage],
+  [/^#\/events$/, eventsPage],
+  [/^#\/spending$/, spendingPage],
   [/^#\/allocation$/, allocationPage],
   [/^#\/accounts$/, accountsPage],
   [/^#\/accounts\/(\d+)$/, accountPage],
@@ -812,15 +821,36 @@ const ROUTES = [
   [/^#\/settings$/, settingsPage],
 ];
 
+/** Pages that share one place in the menu, with a second row of links between them. */
+const SECTIONS = {
+  money: [["#/income", "Income"], ["#/spending", "Spending"]],
+  plan: [["#/portfolio", "Portfolio"], ["#/retirement", "Retirement"], ["#/scenarios", "Scenarios"], ["#/events", "Events"]],
+  savings: [["#/pots", "Pots"], ["#/isa", "ISA"], ["#/allocation", "Allocation"]],
+};
+
+function showMenu(hash) {
+  const isHere = (target) => (target === "#/" ? hash === "#/" : hash.startsWith(target));
+  const mark = (link, here) => {
+    if (here) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  };
+  const [section, pages] = Object.entries(SECTIONS).find(([, list]) => list.some(([target]) => isHere(target))) || [null, []];
+  for (const link of document.querySelectorAll("nav:not(#subnav) a")) {
+    mark(link, link.dataset.section ? link.dataset.section === section : isHere(link.getAttribute("href")));
+  }
+  const row = document.getElementById("subnav");
+  row.hidden = !section;
+  row.replaceChildren(...pages.map(([target, text]) => {
+    const link = h("a", { href: target }, text);
+    mark(link, isHere(target));
+    return link;
+  }));
+}
+
 async function render() {
   const ticket = ++renderCount;
   const hash = location.hash || "#/";
-  for (const link of document.querySelectorAll("nav a")) {
-    const target = link.getAttribute("href");
-    const here = target === "#/" ? hash === "#/" : hash.startsWith(target);
-    if (here) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
-  }
+  showMenu(hash);
   const found = ROUTES.map(([pattern, page]) => [pattern.exec(hash), page]).find(([match]) => match);
   pending = [];
   let content;

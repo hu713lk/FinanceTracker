@@ -73,6 +73,29 @@ async function goalCard(netPence, hasAccounts) {
     h("h3", {}, "Next milestones"), milestoneList(milestones, hasAccounts));
 }
 
+/** How past projections compare with what happened. Nothing until the first check-in. */
+async function onPlanCard() {
+  const data = await api("GET", "/api/forecasts");
+  if (!data.started) return null;
+  if (!data.main) {
+    return card("Are you on plan?", h("p", { class: "muted" },
+      `Saved a projection on ${fmtDate(data.started)}. After a check-in at least four weeks later, this shows whether you ` +
+      "are ahead of it or behind."));
+  }
+  const words = (pence) => `${fmtGBP(Math.abs(pence))} ${pence >= 0 ? "ahead" : "behind"}`;
+  const { main } = data;
+  return card("Are you on plan?",
+    h("p", { class: `percent ${main.difference_pence >= 0 ? "good" : "bad"}` }, words(main.difference_pence)),
+    h("p", {}, `On ${fmtDate(main.date)} the app projected ${fmtGBP(main.expected_pence)} by ${fmtDate(data.as_of)}. ` +
+      `You have ${fmtGBP(data.actual_pence)}.`),
+    data.all.length > 1 && h("details", {}, h("summary", {}, "Compare with other check-ins"),
+      h("div", { class: "scroll" }, h("table", {},
+        h("tr", {}, ["Projected on", "Expected by now", "Difference"].map((t) => h("th", {}, t))),
+        data.all.map((f) => h("tr", {}, h("td", {}, fmtDate(f.date)), h("td", {}, fmtGBP(f.expected_pence)),
+          h("td", { class: f.difference_pence >= 0 ? "good" : "bad" }, words(f.difference_pence))))))),
+    h("p", { class: "muted" }, "Adding or deleting an account changes this too, not just saving and growth."));
+}
+
 /* Portfolio screen */
 
 async function portfolioPage() {
@@ -94,6 +117,8 @@ async function portfolioPage() {
   const lines = [
     { label: "So far", colour: "--series-1", data: [{ x: 0, y: 0 }] },
     { label: "Projected", colour: "--series-2", dash: true, data: [{ x: 0, y: 0 }] },
+    { label: "Good markets", colour: "--series-3", dash: true, data: [{ x: 0, y: 0 }] },
+    { label: "Poor markets", colour: "--series-4", dash: true, data: [{ x: 0, y: 0 }] },
   ];
   const [chart, handle] = lineChart("Net worth so far and projected", lines,
     (x) => monthYear(new Date(Math.round(x) * DAY)), "nearest");
@@ -101,6 +126,7 @@ async function portfolioPage() {
   const years = h("input", { type: "range", min: 0, max: 60, value: 20, "aria-label": "Years" });
   const yearsText = h("output", {}, "20");
   const real = h("input", { type: "checkbox", checked: settings.real_terms });
+  const markets = h("input", { type: "checkbox", checked: true });
   const inflation = h("input", { type: "number", min: 0, max: 20, step: "any",
     value: settings.inflation, "aria-label": "Inflation (%)" });
   const shift = h("input", { type: "range", min: -3, max: 3, step: 0.5, value: 0,
@@ -115,9 +141,10 @@ async function portfolioPage() {
   const paidNotes = new Map();
   const showPaid = (list) => list.forEach((a) => {
     const el = paidNotes.get(a.account_id);
-    if (el) el.textContent = a.projected_monthly_pence === undefined ? ""
+    if (el) el.textContent = (a.projected_monthly_pence === undefined ? ""
       : `Projections use ${fmtGBP(a.projected_monthly_pence)} (${a.from_income ? "from your income"
-        : "regular payments and employer"})`;
+        : "regular payments and employer"}). `) + (a.bonus_monthly_pence
+      ? `The ${fmtGBP(a.bonus_monthly_pence)} government bonus is added for you.` : "");
   });
 
   function showRetirement({ months_to_retirement: months, depleted_month: out, gap_from_month: gap }, count) {
@@ -146,17 +173,22 @@ async function portfolioPage() {
     if (amount && targets.length) query.set("extra", `${into.value}:${amount}`);
     try {
       const [cash, today] = await Promise.all([0, 1].map((flag) =>
-        api("GET", `/api/portfolio?${query}&real=${flag}`)));
+        api("GET", `/api/portfolio?${query}&real=${flag}${markets.checked && flag === Number(real.checked) ? "&markets=1" : ""}`)));
       if (ticket !== latest || !handle.chart) return;
       const now = new Date();
       const nowX = datePoint(localISO(now), 0).x;
       const past = worth.history.map((p) => datePoint(p.date, p.net_pence));
       if (past.length && past[past.length - 1].x < nowX) past.push({ x: nowX, y: worth.net_pence });
-      const future = (real.checked ? today : cash).months.map((p) =>
-        datePoint(localISO(addMonths(now, p.month)), p.net_pence));
+      const shown = real.checked ? today : cash;
+      const dated = (months) => months.map((p) => datePoint(localISO(addMonths(now, p.month)), p.net_pence));
+      const future = dated(shown.months);
       const { chart: drawn } = handle;
       drawn.data.datasets[0].data = past;
       drawn.data.datasets[1].data = future;
+      ["good", "poor"].forEach((kind, i) => {
+        drawn.data.datasets[i + 2].data = shown.markets ? dated(shown.markets[kind]) : [];
+        drawn.data.datasets[i + 2].hidden = !shown.markets;
+      });
       drawn.data.datasets.forEach((set) => { set.pointRadius = set.data.length > 30 ? 0 : 3; });
       const xs = [...past, ...future].map((p) => p.x);
       drawn.options.scales.x.min = Math.min(...xs);
@@ -168,7 +200,8 @@ async function portfolioPage() {
       showRetirement(cash, count);
       summary.textContent = `In ${count} ${count === 1 ? "year" : "years"}: ${fmtGBP(cash.end_pence)} ` +
         `(${fmtGBP(today.end_pence)} in today's money)`;
-      note.textContent = "";
+      note.textContent = cash.short_events.map((e) =>
+        `⚠ “${e.name}” costs ${fmtGBP(e.short_pence)} more than its account would have.`).join(" ");
     } catch (err) {
       if (ticket !== latest) return;
       note.textContent = err.message;
@@ -183,6 +216,7 @@ async function portfolioPage() {
   });
   [extra, stop].forEach((input) => input.addEventListener("input", update));
   into.addEventListener("change", update);
+  markets.addEventListener("change", update);
   const remember = () => act(async () => {
     if (!inflation.value.trim()) throw new Error("Enter an inflation rate");
     await api("PUT", "/api/settings", { real_terms: real.checked, inflation: Number(inflation.value) });
@@ -244,8 +278,12 @@ async function portfolioPage() {
       h("div", { class: "control" }, h("span", {}, "Years"), years, yearsText),
       h("div", { class: "toolbar" },
         h("label", { class: "check" }, real, "Show in today's money"),
+        h("label", { class: "check" }, markets, "Show good and poor markets"),
         h("label", { class: "check" }, "Inflation (%)", inflation)),
-      incomeRow),
+      incomeRow,
+      h("p", { class: "muted" }, "Poor markets: investments and pensions grow 2 points a year less, and fall 30% as you retire. " +
+        "Good markets: they grow 2 points more. Cash is not affected. These are examples, not limits."),
+      h("p", {}, h("a", { href: "#/events" }, "Add an event"), ", such as an inheritance, a new car or a career break.")),
     card("What if",
       h("div", { class: "control" }, h("span", {}, "Rate change (points)"), shift, shiftText),
       targets.length ? h("form", { onsubmit: (event) => event.preventDefault() },

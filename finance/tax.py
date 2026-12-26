@@ -54,14 +54,9 @@ def _national_insurance(month: float, scale: float) -> float:
     return max(0.0, min(month, upper) - start) * NI_MAIN + max(0.0, month - upper) * NI_ABOVE
 
 
-def _loan(month: float, plan, postgraduate: bool, thresholds: dict) -> int:
-    """Each loan's repayment is rounded down to a whole pound, as payroll does."""
-    due = 0
-    if plan:
-        due += int(max(0.0, month - thresholds[plan] / 12) * LOAN_RATE + 1e-9)
-    if postgraduate:
-        due += int(max(0.0, month - POSTGRADUATE_FROM / 12) * POSTGRADUATE_RATE + 1e-9)
-    return due
+def _loan(month: float, start: float, rate: float) -> int:
+    """A month's repayment, rounded down to a whole pound as payroll does."""
+    return int(max(0.0, month - start / 12) * rate + 1e-9)
 
 
 def take_home(salary_pence: int, bonus_pence: int = 0, pension_percent: float = 0.0,
@@ -86,12 +81,16 @@ def take_home(salary_pence: int, bonus_pence: int = 0, pension_percent: float = 
     before_tax = 0.0 if pension_type == "relief_at_source" else pension
     tax = income_tax(salary + bonus - before_tax, region, scale)
     insurance = 11 * _national_insurance(insured, scale) + _national_insurance(insured + bonus, scale)
-    loan = 11 * _loan(insured, loan_plan, postgraduate, thresholds) + _loan(
-        insured + bonus, loan_plan, postgraduate, thresholds)
+    loans = {"plan": (thresholds[loan_plan], LOAN_RATE)} if loan_plan else {}
+    if postgraduate:
+        loans["postgraduate"] = (POSTGRADUATE_FROM, POSTGRADUATE_RATE)
+    repaid = {name: 11 * _loan(insured, *terms) + _loan(insured + bonus, *terms) for name, terms in loans.items()}
+    loan = sum(repaid.values())
     paid = pension * (1 - BASIC_RELIEF) if pension_type == "relief_at_source" else pension
 
     result = {"gross_pence": salary_pence + bonus_pence, "tax_pence": round(tax * 100),
               "insurance_pence": round(insurance * 100), "loan_pence": loan * 100,
+              "loans_pence": {name: pounds * 100 for name, pounds in repaid.items()},
               "pension_paid_pence": round(paid * 100),     # what leaves your pay
               "pension_saved_pence": round(pension * 100)}  # what reaches the pension
     result["take_home_pence"] = result["gross_pence"] - sum(

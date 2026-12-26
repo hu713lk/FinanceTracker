@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0
+- Good and poor markets on Portfolio, Retirement and Scenarios.
+- Events page: money in, money out and career breaks, included in every projection.
+- Scenarios can compare overpaying a mortgage or loan with investing the same amount.
+- Spending page: average monthly spending by category from bank and card statements. Transactions are not saved.
+- "Are you on plan?" on the Dashboard compares past projections with what happened.
+- Final salary pensions on the Retirement page, and student loan balances on the Income page.
+- Lifetime ISAs: projections add the 25% government bonus, and the ISA page checks the £4,000 limit. If you had already
+  included the bonus in your monthly figure, take it out.
+- Backups can be copied to a second folder.
+- A shorter menu, with related pages grouped together.
+
 ## 1.3.0
 - Scenarios page: save up to four what-ifs, such as retiring earlier, spending less or saving more, and compare
   them side by side with your plan.

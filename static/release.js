@@ -48,7 +48,7 @@ async function restoreFrom(file) {
 }
 
 async function backupsCard() {
-  const [{ app_version }, { warning }, { backups }] = await Promise.all([
+  const [{ app_version }, { warning }, { backups, second_folder: second }] = await Promise.all([
     api("GET", "/api/version"), api("GET", "/api/status"), api("GET", "/api/backups")]);
   const picker = h("input", { type: "file", accept: ".db", hidden: true, "aria-label": "Backup file to restore" });
   picker.addEventListener("change", () => {
@@ -59,21 +59,43 @@ async function backupsCard() {
     }
     act(() => restoreFrom(file), false);
   });
+  const [folderLabel, folder] = field("Second folder", { value: second || "", placeholder: "e.g. E:\\Backups",
+    autocomplete: "off", size: 34 });
+  // The page redraws after saving, so what happened to the copy is said as an error only if it failed.
+  const checkCopy = (result) => {
+    if (result.second_copy === "failed") {
+      throw new Error("The backup could not be copied to your second folder. Check it is connected.");
+    }
+  };
   return card("Backups",
     h("p", { class: "muted" }, `Finance Tracker ${app_version}`),
     warning && h("p", { class: "warning", role: "alert" }, `⚠ ${warning}`),
     h("p", {}, "A backup is made once a week when the app starts, and before an update or a restore. " +
       "They are kept on this computer, not encrypted."),
     h("div", { class: "toolbar start" },
-      h("button", { type: "button", class: "primary", onclick: () => act(() => api("POST", "/api/backups")) },
-        "Back up now"),
+      h("button", { type: "button", class: "primary", onclick: () => act(async () => {
+        const made = await api("POST", "/api/backups");
+        await render();
+        checkCopy(made);
+      }, false) }, "Back up now"),
       h("button", { type: "button", onclick: () => picker.click() }, "Restore from a file…"), picker),
     backups.length ? h("div", { class: "scroll" }, h("table", {},
       h("tr", {}, ["Made", "Kind", "Size", ""].map((t) => h("th", {}, t))),
       backups.map((b) => h("tr", {},
         h("td", {}, backupWhen(b.created)), h("td", {}, backupKind(b.label)), h("td", {}, fileSize(b.size_bytes)),
         h("td", {}, h("a", { href: `/api/backups/${b.name}`, download: b.name }, "Download"))))))
-      : h("p", { class: "muted" }, "No backups yet."));
+      : h("p", { class: "muted" }, "No backups yet."),
+    h("h3", {}, "Keep a second copy"),
+    h("p", { class: "muted" }, "Your backups are on the same disk as your data. Choose a folder on another disk or a USB " +
+      "drive, and each weekly backup and each one you make is copied there too. If the drive is not connected, the app " +
+      "tries again the next time it starts. The copies are not encrypted, so think before using a shared or online folder."),
+    form(async () => {
+      const saved = await api("PUT", "/api/backups/folder", { folder: folder.value });
+      checkCopy(saved);
+    }, folderLabel, h("button", {}, second && "Save folder" || "Use this folder"),
+      second && h("button", { type: "button", onclick: () => act(() =>
+        api("PUT", "/api/backups/folder", { folder: "" })) }, "Stop copying")),
+    second && h("p", {}, "Copied into “Finance Tracker backups” inside ", h("strong", { class: "path" }, second), "."));
 }
 
 /* Reports */

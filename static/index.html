@@ -9,20 +9,17 @@
 </head>
 <body>
   <nav>
-    <a href="#/checkin">Check-in</a>
     <a href="#/">Dashboard</a>
-    <a href="#/income">Income</a>
-    <a href="#/portfolio">Portfolio</a>
-    <a href="#/retirement">Retirement</a>
-    <a href="#/scenarios">Scenarios</a>
-    <a href="#/allocation">Allocation</a>
+    <a href="#/checkin">Check-in</a>
     <a href="#/accounts">Accounts</a>
-    <a href="#/isa">ISA</a>
-    <a href="#/pots">Pots</a>
+    <a href="#/income" data-section="money">Income</a>
+    <a href="#/portfolio" data-section="plan">Plan</a>
+    <a href="#/pots" data-section="savings">Savings</a>
     <a href="#/reports">Reports</a>
     <a href="#/settings">Settings</a>
     <button type="button" id="theme">Light theme</button>
   </nav>
+  <nav id="subnav" aria-label="In this section" hidden></nav>
   <div id="error" role="alert" hidden></div>
   <div id="sample" role="status" hidden></div>
   <main id="view"></main>
@@ -35,6 +32,8 @@
   <script src="/investments.js"></script>
   <script src="/planning.js"></script>
   <script src="/scenarios.js"></script>
+  <script src="/events.js"></script>
+  <script src="/spending.js"></script>
   <script src="/income.js"></script>
   <script src="/release.js"></script>
   <script src="/app.js"></script>

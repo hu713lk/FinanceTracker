@@ -47,7 +47,8 @@ change how data is stored, it backs it up first. The version number is shown und
 - The app backs up once a week when it starts, and before an update or a restore. **Back up now**
   in Settings makes one whenever you like; those are never removed automatically.
 - They are in `%APPDATA%\FinanceTracker\backups`. Paste that into the File Explorer address bar.
-  They are not encrypted, and they are on the same disk, so copy one elsewhere now and then.
+  They are not encrypted, and they are on the same disk. In Settings, Backups, choose a second folder on another
+  disk to have each one copied there too.
 - **To restore:** Settings, Backups, **Restore from a file**, and pick a backup. Your current data is
   backed up first.
 - If the app will not open at all, copy a backup to `%APPDATA%\FinanceTracker\finance.db`.
@@ -89,7 +90,7 @@ who can use your computer account can read it.
 - **Portfolio:** every account projected together, with what-ifs and an option to show the
   figures in today's money. Credit card balances are held flat. These are not forecasts.
   Once you save a retirement plan, nothing is paid in after you retire, here or in Goals, and your
-  retirement spending and tax are taken off.
+  retirement spending and tax are taken off. It also shows good and poor markets.
 - **Income:** enter your salary, pension and student loan to see UK take-home pay, and what is left after
   spending and what you already pay into accounts. That goes into an account you choose and feeds the
   Portfolio, Goals and Retirement. Switch it off on the Portfolio page. An estimate for one job, not tax advice.
@@ -103,6 +104,11 @@ who can use your computer account can read it.
   is financial or tax advice.
 - **Scenarios:** save up to four what-ifs, such as retiring earlier or saving more, and compare them side by side
   with your retirement plan. They change nothing on the other pages.
+  You can also compare overpaying a debt with investing the same amount.
+- **Events:** add an inheritance, a big purchase or a career break, and every projection includes it.
+- **Spending:** work out your average monthly spending from bank or card statements (CSV files). The transactions are
+  not saved, only the categories you choose for shops and payees.
+- **Are you on plan?** Each check-in saves a projection, and the Dashboard compares later balances with it.
 - **Notes:** attach notes and reminder dates to accounts; the Dashboard lists what is coming up.
 - **Reports:** choose a period, then **Open printable report** to print it or save it as a PDF.
 - Amounts can be typed short: `1.2k` is £1,200 and `2m` is £2,000,000.
@@ -113,7 +119,8 @@ who can use your computer account can read it.
 - Credit cards: enter the amount you owe as a positive number.
 - ISA allowance: record what you pay in on the ISA screen. Balances do not count towards it.
   Transfers between ISAs are not new contributions, so leave them out.
-  The separate £4,000 Lifetime ISA limit is not checked.
+  Lifetime ISAs also have a £4,000 limit, which is checked. Projections add the 25% bonus until you are 50, so enter
+  only what you pay in.
 - Projections use the rates you choose. They are not a forecast or financial advice.
 - CSV import needs a `date` column (DD/MM/YYYY or YYYY-MM-DD) and a `balance` or `amount` column.
   Use a file of balances: a list of transactions would be read as balances.
