@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+- Retirement now takes off the tax on pension withdrawals, spends other savings first, and warns if you retire
+  before you can reach your pension or Lifetime ISA. Each account keeps its own growth rate.
+- Portfolio and Goals take off your retirement spending and tax, so all three pages agree.
+
 ## 1.1.1
 - Portfolio and Goals stop paying in at the retirement age you saved, as Retirement already did.
 

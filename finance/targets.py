@@ -40,11 +40,11 @@ def status(conn, target_id: int, today: str, inflation: float = 0.0) -> dict:
     amount = target["amount_pence"]
     months_left = max(1, whole_months(today, target["target_date"]))
     month = min(months_left, MAX_YEARS * 12)
-    paying = retirement.paying_years(conn, today)
+    drawing = retirement.drawing(conn, today)
 
     def projected(extra=None):
         result = project_portfolio(conn, -(-month // 12), inflation, extra_monthly=extra,
-                                   stop_contributions_after_years=paying)
+                                   drawing=drawing)
         return result["months"][month]["net_pence"]
 
     base = projected()
@@ -73,7 +73,7 @@ def status(conn, target_id: int, today: str, inflation: float = 0.0) -> dict:
 def milestones(conn, today: str, inflation: float = 0.0) -> "list[dict]":
     current = net_worth(conn)["net_pence"]
     series = project_portfolio(conn, MAX_YEARS, inflation,
-                               stop_contributions_after_years=retirement.paying_years(conn, today))["months"]
+                               drawing=retirement.drawing(conn, today))["months"]
     reached = [amount for amount in MILESTONES if amount <= current][-1:]
     ahead = [amount for amount in MILESTONES if amount > current][:3]
     result = [{"amount_pence": amount, "reached": True, "months_to_reach": 0} for amount in reached]

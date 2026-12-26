@@ -31,8 +31,13 @@ LOANS_HELD_TO = {"plan1": 2026, "plan2": 2029, "plan4": 2026, "plan5": 2026}  # 
 SACRIFICE_CAP_FROM, SACRIFICE_CAP = 2029, 2_000
 
 
-def _income_tax(taxed: float, region: str, scale: float) -> float:
-    """On a year's pay in pounds, after any pension that comes out before tax."""
+def band_scale(tax_year: int, inflation: float) -> float:
+    """How far the bands have risen by a tax year."""
+    return (1 + inflation) ** max(0, tax_year - BANDS_HELD_TO)
+
+
+def income_tax(taxed: float, region: str, scale: float = 1.0) -> float:
+    """On a year's pay or pension in pounds, after any pension that comes out before tax."""
     allowance = PERSONAL_ALLOWANCE * scale
     allowance -= min(allowance, max(0.0, taxed - TAPER_FROM * scale) / 2)
     left = max(0.0, taxed - allowance)
@@ -68,7 +73,7 @@ def take_home(salary_pence: int, bonus_pence: int = 0, pension_percent: float = 
     includes the tax relief, so less than that leaves your pay.
     """
     salary, bonus = salary_pence / 100, bonus_pence / 100
-    scale = (1 + inflation) ** max(0, tax_year - BANDS_HELD_TO)
+    scale = band_scale(tax_year, inflation)
     thresholds = {plan: LOANS[plan] * (1 + inflation) ** max(0, tax_year - held)
                   for plan, held in LOANS_HELD_TO.items()}
 
@@ -79,7 +84,7 @@ def take_home(salary_pence: int, bonus_pence: int = 0, pension_percent: float = 
     insured = (salary - sacrificed) / 12  # a normal month's pay for National Insurance and loans
 
     before_tax = 0.0 if pension_type == "relief_at_source" else pension
-    tax = _income_tax(salary + bonus - before_tax, region, scale)
+    tax = income_tax(salary + bonus - before_tax, region, scale)
     insurance = 11 * _national_insurance(insured, scale) + _national_insurance(insured + bonus, scale)
     loan = 11 * _loan(insured, loan_plan, postgraduate, thresholds) + _loan(
         insured + bonus, loan_plan, postgraduate, thresholds)

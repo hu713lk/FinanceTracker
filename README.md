@@ -88,7 +88,8 @@ who can use your computer account can read it.
   list, then Save all. If any amount cannot be read, nothing is saved and the row is marked.
 - **Portfolio:** every account projected together, with what-ifs and an option to show the
   figures in today's money. Credit card balances are held flat. These are not forecasts.
-  Once you save a retirement age, nothing is paid in after it, here or in Goals.
+  Once you save a retirement plan, nothing is paid in after you retire, here or in Goals, and your
+  retirement spending and tax are taken off.
 - **Income:** enter your salary, pension and student loan to see UK take-home pay, and what is left after
   spending and what you already pay into accounts. That goes into an account you choose and feeds the
   Portfolio, Goals and Retirement. Switch it off on the Portfolio page. An estimate for one job, not tax advice.
@@ -122,7 +123,7 @@ who can use your computer account can read it.
 - Test: `python -m unittest discover -s tests -v`
 - Build the source zip to share: `python make_zip.py`. Only the files listed in that script are packed.
 
-- Tax rates are in `finance/tax.py`. Check them against GOV.UK every April; the Income page warns when
+- Tax rates are in `finance/tax.py`, and pension withdrawal rules in `finance/drawdown.py`. Check them against GOV.UK every April; the Income page warns when
   they are out of date.
 
 ### The desktop app

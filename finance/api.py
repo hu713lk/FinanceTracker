@@ -671,7 +671,7 @@ def _portfolio(conn, query, body):
     result = portfolio.project_portfolio(
         conn, _number(query, "years", 20, int),
         settings.get(conn)["inflation"] / 100 if real == "1" else 0.0,
-        shift / 100, _extra(query.get("extra", "")), retirement.paying_years(conn, today, stop))
+        shift / 100, _extra(query.get("extra", "")), stop, retirement.drawing(conn, today))
     result["months_to_retirement"] = retirement.months_to_retirement(conn, today)
     result["assumptions"] = []
     for account in accounts.list_accounts(conn):

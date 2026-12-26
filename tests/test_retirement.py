@@ -2,7 +2,7 @@ import datetime
 import unittest
 
 from base import DbCase
-from finance import accounts, api, assumptions, csvio, portfolio, retirement, targets
+from finance import accounts, api, assumptions, csvio, income, portfolio, retirement, settings, targets
 
 TODAY = datetime.date.today().isoformat()
 
@@ -11,34 +11,6 @@ def born(years, months=0):
     today = datetime.date.today()
     index = today.year * 12 + today.month - 1 - years * 12 - months
     return datetime.date(index // 12, index % 12 + 1, min(today.day, 28)).isoformat()
-
-
-class DrawdownTests(unittest.TestCase):
-    def run_it(self, pot=12_000_000, rate=0.0, spending=1_200_000, state=0, start=0, inflation=0.0, months=300):
-        return retirement.drawdown(pot, rate, spending, state, start, inflation, months)
-
-    def test_runs_out_after_ten_years(self):
-        result = self.run_it()
-        self.assertEqual(result["depleted_month"], 120)
-        self.assertEqual(len(result["series"]), 301)
-        self.assertEqual(result["series"][0], {"month": 0, "balance_pence": 12_000_000})
-        self.assertEqual(result["series"][-1]["balance_pence"], 0)
-
-    def test_state_pension(self):
-        self.assertEqual(self.run_it(state=600_000)["depleted_month"], 240)
-        self.assertLess(self.run_it(state=600_000, start=60)["depleted_month"], 240)
-        self.assertIsNone(self.run_it(state=2_000_000)["depleted_month"])
-
-    def test_inflation_and_offset_raise_the_bill(self):
-        self.assertLess(self.run_it(inflation=0.03)["depleted_month"], 120)
-        later = retirement.drawdown(12_000_000, 0.0, 1_200_000, 0, 0, 0.03, 300, start_offset_months=120)
-        self.assertLess(later["depleted_month"], self.run_it(inflation=0.03)["depleted_month"])
-
-    def test_extremes(self):
-        self.assertIsNone(self.run_it(spending=0)["depleted_month"])
-        self.assertIsNone(self.run_it(pot=100_000_000, rate=0.05)["depleted_month"])
-        self.assertEqual(self.run_it(spending=10 ** 12)["depleted_month"], 1)
-        self.assertEqual(self.run_it(pot=-500)["depleted_month"], 1)
 
 
 class PlanTests(DbCase):
@@ -90,8 +62,11 @@ class PlanTests(DbCase):
     def test_only_liquid_assets_make_the_pot(self):
         accounts.create_account(self.conn, "Home", "property", opening_pence=30_000_000, date=TODAY)
         accounts.create_account(self.conn, "Loan", "mortgage", opening_pence=10_000_000, date=TODAY)
-        result = portfolio.project_portfolio(self.conn, 0, include_types=retirement.LIQUID_TYPES)
-        self.assertEqual(result["end_pence"], 12_000_000)
+        self.plan()
+        self.assertEqual(retirement.run(self.conn, TODAY, 0.0)["pot_at_retirement_pence"], 12_000_000)
+        result = portfolio.project_portfolio(self.conn, 1, drawing=retirement.drawing(self.conn, TODAY, 0.0))
+        self.assertEqual(result["months"][0]["net_pence"], 32_000_000)
+        self.assertEqual(result["by_type_end"]["property"], 30_912_479)  # still grows at 3%
 
     def test_goals_and_portfolio_stop_paying_in(self):
         assumptions.set(self.conn, self.pot, 0.0, 10_000)
@@ -103,11 +78,11 @@ class PlanTests(DbCase):
 
         def goal_end():
             return targets.status(self.conn, goal, TODAY)["projected_pence"]
-        self.assertIsNone(retirement.paying_years(self.conn, TODAY))
+        self.assertIsNone(retirement.drawing(self.conn, TODAY))
         self.assertEqual(end(), 12_000_000 + 10_000 * 360)
         self.assertGreater(goal_end(), 12_000_000 + 10_000 * 340)
 
-        self.plan(date_of_birth=born(40), retire_age=50)
+        self.plan(date_of_birth=born(40), retire_age=50, annual_spending_pence=0)
         months = retirement.months_to_retirement(self.conn, TODAY)
         self.assertAlmostEqual(months, 120, delta=1)
         expected = 12_000_000 + 10_000 * months
@@ -130,19 +105,50 @@ class PlanTests(DbCase):
         self.conn.execute("DELETE FROM settings WHERE key = 'retirement_plan'")
         self.assertEqual(quarter_million(), 650)
 
-    def test_retired_already_pays_in_nothing(self):
+    def test_every_page_agrees_after_retiring(self):
+        settings.update(self.conn, {"inflation": 0})
         assumptions.set(self.conn, self.pot, 0.0, 10_000)
-        self.plan()
-        self.assertEqual(retirement.paying_years(self.conn, TODAY), 0)
-        result = api.dispatch(self.conn, "GET", "/api/portfolio", {"years": "10"}, {})[1]
-        self.assertEqual((result["end_pence"], result["months_to_retirement"]), (12_000_000, 0))
+        work = accounts.create_account(self.conn, "Pension", "pension", opening_pence=20_000_000, date=TODAY)
+        assumptions.set(self.conn, work, 0.05, 20_000)
+        self.plan(date_of_birth=born(55), retire_age=60, annual_spending_pence=3_000_000)
+        today = datetime.date.today()
+        goal = targets.create(self.conn, "Goal", 1, "%d-%02d-28" % (today.year + 10, today.month))
+        month = targets.status(self.conn, goal, TODAY)["months_left"]
+        shown = retirement.run(self.conn, TODAY, 0.0)
+        page = api.dispatch(self.conn, "GET", "/api/portfolio", {"years": "30"}, {})[1]
+        wait = shown["months_to_retirement"]
+        for at in (wait, month, 200):
+            self.assertAlmostEqual(page["months"][at]["net_pence"],
+                                   shown["series"][at - wait]["balance_today_pence"], delta=2)
+        self.assertEqual(targets.status(self.conn, goal, TODAY)["projected_pence"],
+                         page["months"][month]["net_pence"])
+        self.assertLess(page["months"][month]["net_pence"], page["months"][wait]["net_pence"])
+        self.assertAlmostEqual((page["depleted_month"] + (55 * 12)) / 12, shown["depleted_age"], delta=0.2)
+        self.assertGreater(shown["tax_today_pence"], 0)
 
-    def test_blended_rate(self):
-        other = accounts.create_account(self.conn, "Cash", "cash_isa", opening_pence=4_000_000, date=TODAY)
-        assumptions.set(self.conn, self.pot, 0.08, 0)
-        assumptions.set(self.conn, other, 0.04, 0)
-        self.assertAlmostEqual(retirement.blended_rate(self.conn, retirement.LIQUID_TYPES), 0.07)
-        self.assertEqual(retirement.blended_rate(self.conn, {"pension"}), 0.05)
+    def test_retired_already_spends_and_pays_in_nothing(self):
+        assumptions.set(self.conn, self.pot, 0.0, 10_000)
+        settings.update(self.conn, {"inflation": 0})
+        self.plan()
+        result = api.dispatch(self.conn, "GET", "/api/portfolio", {"years": "11"}, {})[1]
+        self.assertEqual(result["months"][12]["net_pence"], 12_000_000 - 1_200_000)
+        self.assertEqual((result["end_pence"], result["depleted_month"], result["months_to_retirement"]), (0, 120, 0))
+
+    def test_retiring_before_a_pension_opens(self):
+        accounts.delete_account(self.conn, self.pot)
+        accounts.create_account(self.conn, "Pension", "pension", opening_pence=90_000_000, date=TODAY)
+        self.plan(date_of_birth=born(45), retire_age=50)
+        result = retirement.run(self.conn, TODAY, 0.0)
+        self.assertEqual((result["gap_from_age"], result["pension_age"]), (50.1, 57))
+        self.assertAlmostEqual(result["gap_to_age"], 57, delta=0.2)
+        self.assertFalse(result["lasts_to_plan_age"])
+
+    def test_tax_follows_the_region_on_the_income_page(self):
+        accounts.create_account(self.conn, "Pension", "pension", opening_pence=90_000_000, date=TODAY)
+        self.plan(annual_spending_pence=6_000_000)
+        english = retirement.run(self.conn, TODAY, 0.0)["tax_today_pence"]
+        income.set_plan(self.conn, 0, region="scotland")
+        self.assertGreater(retirement.run(self.conn, TODAY, 0.0)["tax_today_pence"], english)
 
     def test_validation_and_reset(self):
         for bad in (dict(date_of_birth=TODAY), dict(date_of_birth="2999-01-01"), dict(date_of_birth="x"),

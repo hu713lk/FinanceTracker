@@ -133,7 +133,7 @@ function retirementForm(plan) {
     value: plan ? fmtDate(plan.date_of_birth) : "" });
   const number = (label, initial) => field(label, { type: "number", required: true, value: initial });
   const [retireLabel, retire] = number("Retire at age", plan ? plan.retire_age : 67);
-  const [spendLabel, spend] = field("Spending a year, in today's money (£)", { inputmode: "decimal",
+  const [spendLabel, spend] = field("Spending a year after tax, in today's money (£)", { inputmode: "decimal",
     required: true, value: value(plan && plan.annual_spending_pence) });
   const [stateLabel, state] = field("State pension a year (£)", { inputmode: "decimal",
     value: value(plan && plan.state_pension_annual_pence) });
@@ -147,7 +147,7 @@ function retirementForm(plan) {
       h("button", { class: "primary" }, "Save plan")),
     h("p", { class: "muted" }, "Find your state pension figure on the ",
       h("a", { href: STATE_PENSION_URL, target: "_blank", rel: "noopener noreferrer" },
-        "government's state pension forecast"), ". Left empty, it counts as £0."));
+        "government's state pension forecast"), ". Left empty, it counts as £0. Include any rent, mortgage or loan payments you would still have in your spending."));
 }
 
 async function retirementPage() {
@@ -164,25 +164,42 @@ async function retirementPage() {
   }
   const [chart] = lineChart("Pot in today's money by age", lines, (age) => `Age ${Math.round(age)}`, "nearest");
   const wait = data.months_to_retirement;
+  const early = data.gap_from_age !== null;
+  const verdict = early ? "Not all your money can be reached in time"
+    : data.lasts_to_plan_age ? `Lasts past ${plan.plan_to_age}` : `Money lasts to age ${Math.floor(data.depleted_age)}`;
   return [head,
     card("The outlook",
       h("p", { class: "percent goal-percent" }, `Pot at retirement ${fmtGBP(data.pot_at_retirement_pence)} ` +
         `(${fmtGBP(data.pot_at_retirement_today_pence)} in today's money)`),
       h("p", { class: "muted" }, wait ? `Retiring in ${plural(Math.floor(wait / 12), "year")} and ` +
         `${plural(wait % 12, "month")}.` : "Retiring now."),
-      h("p", { class: data.lasts_to_plan_age ? "percent good" : "percent bad" }, data.lasts_to_plan_age
-        ? `Lasts past ${plan.plan_to_age}` : `Money lasts to age ${Math.floor(data.depleted_age)}`),
+      h("p", { class: data.lasts_to_plan_age ? "percent good" : "percent bad" }, verdict),
+      early && h("p", { class: "warning", role: "alert" }, `⚠ From age ${Math.floor(data.gap_from_age)} to about ` +
+        `${Math.ceil(data.gap_to_age)}, the money you can use does not cover your spending. Pensions open at ` +
+        `${data.pension_age} and Lifetime ISAs at 60.` + (data.depleted_age === null ? ""
+        : ` After that, money lasts to age ${Math.floor(data.depleted_age)}.`)),
+      h("p", {}, `Tax over your retirement: about ${fmtGBP(data.tax_today_pence)} in today's money. ` +
+        "It is already taken off."),
       chart,
       h("p", {}, `Illustrative income at 4% of the pot: ${fmtGBP(data.sustainable_income_today_pence)} ` +
-        "a year in today's money, before any state pension.")),
+        "a year in today's money, before tax and any state pension.")),
     retirementForm(plan),
+    card("How it is worked out", h("ul", {}, [
+      "Savings outside pensions are spent first, then pensions. Another order could mean less tax.",
+      `Pension withdrawals are 25% tax-free, up to £268,275 in total. The rest is taxed with your state pension, at ` +
+        `${data.region === "scotland" ? "Scottish rates" : "the rates for England, Wales and Northern Ireland"}` +
+        " (set where you live on the Income page).",
+      `Pensions open at ${data.pension_age} and Lifetime ISAs at 60. Some pension schemes have other ages.`,
+      "Tax bands stay put until April 2031, then rise with inflation.",
+      "Contributions stop when you retire.",
+      "The state pension is assumed to rise with inflation.",
+    ].map((text) => h("li", {}, text)))),
     card("What this leaves out", h("ul", {}, [
-      "Tax on withdrawals or income.",
+      "Tax on savings interest, dividends and selling investments outside an ISA or pension.",
+      "Pensions that pay a set income for life, such as final salary schemes.",
       "The tapered annual allowance and carry-forward.",
       "Property and debts: only cash, investments, pensions and other holdings make the pot.",
-      "Markets going up and down: one steady rate, weighted by today's balances.",
-      "The state pension is assumed to rise with inflation.",
-      "Contributions stop when you retire.",
+      "Markets going up and down: each account grows at one steady rate.",
     ].map((text) => h("li", {}, text))))];
 }
 

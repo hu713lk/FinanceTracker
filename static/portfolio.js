@@ -64,7 +64,7 @@ async function goalCard(netPence, hasAccounts) {
   const [dateLabel, date] = field("By date", { required: true, placeholder: "DD/MM/YYYY" });
   return card("Goals",
     h("p", { class: "muted" }, DISCLAIMER, settings.real_terms ? " Shown in today's money." : "",
-      retiring !== null && " Nothing is paid in after you retire, and retirement spending is not taken off."),
+      retiring !== null && " After you retire, nothing is paid in, and your spending and tax are taken off."),
     targets.map((goal, i) => goalRow(goal, statuses[i], netPence, hasAccounts)),
     h("details", { open: !targets.length }, h("summary", {}, "Set a goal"),
       form(() => api("POST", "/api/targets",
@@ -120,15 +120,17 @@ async function portfolioPage() {
         : "regular payments and employer"})`;
   });
 
-  function showRetirement(months, count) {
+  function showRetirement({ months_to_retirement: months, depleted_month: out, gap_from_month: gap }, count) {
     const link = (text) => h("a", { href: "#/retirement" }, text);
     if (months === null) {
       retireNote.replaceChildren("Money is paid in for as long as you look ahead. ",
-        link("Save a retirement age"), " to stop it then.");
+        link("Save a retirement age"), " to stop it then and take off what you spend.");
     } else if (months < count * 12) {
-      retireNote.replaceChildren(months ? `You retire in ${monthYear(addMonths(new Date(), months))}. ` : "You have retired. ",
-        months ? "Nothing is paid in after that" : "Nothing is paid in",
-        ", and retirement spending is not taken off here. See ", link("Retirement"), " for how long it lasts.");
+      const when = (month) => monthYear(addMonths(new Date(), month));
+      retireNote.replaceChildren(months ? `You retire in ${when(months)}. From then, nothing is paid in, and `
+        : "You have retired. Nothing is paid in, and ", "your ", link("retirement spending"), " and tax are taken off. ",
+        gap !== null ? h("strong", { class: "bad" }, `⚠ From about ${when(gap)} the money you can reach does not cover it.`)
+          : out !== null ? h("strong", { class: "bad" }, `⚠ Your savings run out in about ${when(out)}.`) : "");
     } else {
       retireNote.replaceChildren();
     }
@@ -163,7 +165,7 @@ async function portfolioPage() {
       drawn.options.scales.x.ticks.stepSize = Math.ceil((drawn.options.scales.x.max - drawn.options.scales.x.min) / 5);
       drawn.update();
       showPaid(cash.assumptions);
-      showRetirement(cash.months_to_retirement, count);
+      showRetirement(cash, count);
       summary.textContent = `In ${count} ${count === 1 ? "year" : "years"}: ${fmtGBP(cash.end_pence)} ` +
         `(${fmtGBP(today.end_pence)} in today's money)`;
       note.textContent = "";
