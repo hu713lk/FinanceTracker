@@ -101,8 +101,8 @@ function takeHomeCard(data) {
     h(strong ? "th" : "td", { class: i ? "money" : "" }, text)));
   return card(`Take-home pay, ${data.tax_year}`,
     h("div", { class: "tiles" },
-      h("div", {}, h("p", { class: "figure" }, fmtGBP(pay.take_home_pence)), h("p", { class: "muted" }, "a year")),
-      h("div", {}, h("p", { class: "figure" }, fmtGBP(now.take_home_monthly_pence)),
+      h("div", {}, bigMoney(pay.take_home_pence), h("p", { class: "muted" }, "a year")),
+      h("div", {}, bigMoney(now.take_home_monthly_pence),
         h("p", { class: "muted" }, plan.bonus_pence
           ? `a month on average. ${fmtGBP(data.normal_month_pence)} in a month without the bonus.` : "a month"))),
     h("div", { class: "scroll" }, h("table", {},
@@ -130,7 +130,7 @@ function leftoverCard(data) {
   const later = data.overspend_in_years;
   const rises = data.leftover_by_year;
   return card("Left over each month",
-    h("p", { class: left < 0 ? "figure bad" : "figure" }, fmtGBP(left)),
+    bigMoney(left, left < 0 ? "bad" : ""),
     left < 0 && h("p", { class: "warning", role: "alert" },
       `⚠ You are spending ${fmtGBP(-left)} a month more than you bring in. Nothing is added to your projections.`),
     left >= 0 && later !== null && h("p", { class: "warning", role: "alert" },

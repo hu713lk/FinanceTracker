@@ -15,7 +15,7 @@ function spendingResult(data, income) {
     : h("p", {}, h("a", { href: "#/income" }, "Add your income"), " to use this figure in your projections.");
   return [
     card("Your average month",
-      h("p", { class: "figure" }, fmtGBP(total)),
+      bigMoney(total),
       h("p", { class: "muted" }, `From ${data.transactions} transactions between ${fmtDate(data.first)} and ` +
         `${fmtDate(data.last)}, about ${plural(data.months, "month")}.`),
       data.unread > 0 && h("p", { class: "warning" }, `⚠ ${plural(data.unread, "row")} could not be read and ` +

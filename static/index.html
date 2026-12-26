@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Finance tracker</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Crect width='26' height='26' rx='5' fill='%230d4751'/%3E%3Cpath d='M5 9h16' stroke='%23fff' stroke-width='5'/%3E%3Cpath d='M5 17h7' stroke='%2306add8' stroke-width='5'/%3E%3Cpath d='M13 17h8' stroke='%23f5b83d' stroke-width='5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <nav>
+  <nav id="menu">
+    <span class="brand"><svg viewBox="0 0 26 26" fill="none" stroke-width="6" aria-hidden="true"><path d="M1 8h24" stroke="#fff"/><path d="M1 18h10" stroke="#06add8"/><path d="M13 18h12" stroke="#f5b83d"/></svg>Finance Tracker</span>
     <a href="#/">Dashboard</a>
     <a href="#/checkin">Check-in</a>
     <a href="#/accounts">Accounts</a>
@@ -17,9 +18,9 @@
     <a href="#/pots" data-section="savings">Savings</a>
     <a href="#/reports">Reports</a>
     <a href="#/settings">Settings</a>
+    <div id="subnav" role="group" aria-label="In this section" hidden></div>
     <button type="button" id="theme">Light theme</button>
   </nav>
-  <nav id="subnav" aria-label="In this section" hidden></nav>
   <div id="error" role="alert" hidden></div>
   <div id="sample" role="status" hidden></div>
   <main id="view"></main>

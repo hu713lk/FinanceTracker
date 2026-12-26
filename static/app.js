@@ -37,6 +37,11 @@ async function api(method, path, body) {
 
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
 const fmtGBP = (pence) => gbp.format(pence / 100);
+/** A headline amount, with the pence smaller so the pounds stand out. */
+function bigMoney(pence, tone = "") {
+  const [pounds, rest] = fmtGBP(pence).split(".");
+  return h("p", { class: `figure ${tone}` }, pounds, h("span", { class: "pence" }, `.${rest}`));
+}
 const fmtDate = (iso) => iso.split("-").reverse().join("/");
 const pad = (n) => String(n).padStart(2, "0");
 const localISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -99,7 +104,9 @@ const colour = (name) => getComputedStyle(document.documentElement).getPropertyV
 
 function paint(chart, series) {
   series.forEach((s, i) => {
-    chart.data.datasets[i].borderColor = chart.data.datasets[i].backgroundColor = colour(s.colour);
+    const set = chart.data.datasets[i];
+    set.borderColor = set.pointBackgroundColor = colour(s.colour);
+    set.backgroundColor = colour(s.colour);
   });
   for (const axis of Object.values(chart.options.scales)) {
     axis.grid.color = colour("--line");
@@ -126,13 +133,13 @@ function lineChart(label, series, formatX, mode = "index") {
   const low = Math.min(...xs), high = Math.max(...xs);
   const pad = Math.max(0, (6 - (high - low)) / 2);
   pending.push(() => {
-    const axis = () => ({ grid: {}, ticks: {} });
+    const axis = () => ({ grid: {}, ticks: {}, border: { display: false } });
     handle.chart = new Chart(canvas, {
       type: "line",
       data: {
         datasets: series.map((s) => ({
           label: s.label, data: s.data, borderWidth: 2, borderDash: s.dash ? [6, 4] : [],
-          pointRadius: s.data.length > 30 ? 0 : 4,
+          pointRadius: s.data.length > 30 ? 0 : 4, pointHoverRadius: 6, clip: 8,
         })),
       },
       options: {
@@ -146,7 +153,7 @@ function lineChart(label, series, formatX, mode = "index") {
           } },
         },
         scales: {
-          x: { ...axis(), type: "linear", min: low - pad, max: high + pad,
+          x: { ...axis(), grid: { display: false }, type: "linear", min: low - pad, max: high + pad,
                ticks: { maxTicksLimit: 6, precision: 0, includeBounds: false, callback: (v) => formatX(v) } },
           y: { ...axis(), ticks: { callback: (v) => gbp.format(v / 100).replace(/\.00$/, "") } },
         },
@@ -225,6 +232,35 @@ function reminder(days, accounts) {
   return h("section", { class: "card reminder" }, text, h("a", { href: "#/checkin" }, "Start your check-in"));
 }
 
+/** What you own above what you owe, to one scale. The rest of the lower bar is your net worth. */
+function balanceBeam(data) {
+  const all = Object.entries(TYPE_NAMES).filter(([type]) => type in data.by_type).map(([type, name]) => {
+    const pence = data.by_type[type], debt = DEBT_TYPES.includes(type);
+    // Below zero it belongs on the other side: an overdraft is owed, a card in credit is owned.
+    return { name: pence >= 0 ? name : `${name} (${debt ? "in credit" : "overdrawn"})`, pence: Math.abs(pence),
+      owed: debt === pence >= 0, colour: `var(--type-${type})` };
+  });
+  const own = all.filter((p) => !p.owed), owe = all.filter((p) => p.owed);
+  const [assets, debts] = [own, owe].map((list) => list.reduce((sum, p) => sum + p.pence, 0));
+  const scale = Math.max(assets, debts, 1);
+  const width = (pence) => `width:${Math.max(0, pence) / scale * 100}%`;
+  const bar = (list, label, rest) => h("div", { class: "beam-bar", role: "img", "aria-label": label },
+    list.filter((p) => p.pence > 0).map((p) => h("span", { title: `${p.name}: ${fmtGBP(p.pence)}`,
+      style: `${width(p.pence)};background:${p.colour}` })), rest);
+  const net = data.net_pence;
+  const table = (list) => h("table", {}, list.map((p) => h("tr", {},
+    h("td", {}, h("span", { class: "swatch", style: `background:${p.colour}` }), p.name),
+    h("td", { class: "money" }, fmtGBP(p.pence)))));
+  const el = h("div", { class: "beam" },
+    h("div", { class: "beam-label" }, h("span", {}, "You own"), h("strong", {}, fmtGBP(assets))),
+    bar(own, `You own ${fmtGBP(assets)}`),
+    h("div", { class: "beam-label" }, h("span", {}, "You owe"), h("strong", {}, fmtGBP(debts))),
+    bar(owe, `You owe ${fmtGBP(debts)}`, net > 0 && h("span", { class: "yours", title: `Net worth: ${fmtGBP(net)}`,
+      style: "flex:1" }, net / scale > 0.25 && "Net worth")));
+  return [el, h("div", { class: "split" }, table(own), owe.length ? table(owe)
+    : h("p", { class: "muted" }, "No debts."))];
+}
+
 async function dashboard() {
   const [data, { accounts }, checkin] = await Promise.all([
     api("GET", "/api/networth"), api("GET", "/api/accounts"), api("GET", "/api/checkin")]);
@@ -232,32 +268,17 @@ async function dashboard() {
   notice = "";
   const heading = h("div", { class: "toolbar" }, h("h1", {}, "Dashboard"),
     accounts.length ? h("a", { class: "button", href: "#/checkin" }, "Monthly check-in") : null);
-  const tile = (title, pence, note) => card(title,
-    h("p", { class: "figure" }, fmtGBP(pence)), note && h("p", { class: "muted" }, note));
-  const hero = tile("Net worth", data.net_pence, changeSinceLastMonth(data));
-  hero.classList.add("hero");
-  const tiles = h("div", { class: "tiles" }, hero,
-    tile("Assets", data.assets_pence),
-    tile("Debts owed", data.liabilities_pence));
   const goals = await goalCard(data.net_pence, accounts.length > 0);
-  if (!accounts.length) return [heading, saved, welcomeCard(), tiles, goals];
+  if (!accounts.length) return [heading, saved, welcomeCard(), goals];
   const history = await periodChart("Net worth over time", "Net worth", async (period) =>
     (await api("GET", `/api/networth?period=${period}`)).history.map((p) => datePoint(p.date, p.net_pence)));
-  const total = Math.max(1, data.assets_pence);
-  const breakdown = h("table", {}, Object.entries(TYPE_NAMES)
-    .filter(([type]) => type in data.by_type)
-    .map(([type, name]) => {
-      const pence = data.by_type[type];
-      const owed = DEBT_TYPES.includes(type);
-      return h("tr", {},
-        h("td", {}, typeIcon(type), name, !owed && h("div", { class: "bar" },
-          h("div", { style: `width:${Math.max(0, pence / total * 100)}%` }))),
-        h("td", { class: "money" }, fmtGBP(owed ? -pence : pence)));
-    }));
+  const hero = card("Net worth", bigMoney(data.net_pence), h("p", { class: "muted" }, changeSinceLastMonth(data)),
+    balanceBeam(data));
+  hero.classList.add("hero");
   // Once balances exist, "Coming up" says when the next check-in is due.
   return [heading, saved, checkin.days_since_update === null && reminder(null, accounts),
-    await comingUpCard(accounts), tiles, await onPlanCard(), await investmentsCard(),
-    propertiesCard(accounts), goals, card("Net worth over time", history), card("By type", breakdown)];
+    hero, h("div", { class: "pair" }, await comingUpCard(accounts), await onPlanCard(), await investmentsCard(),
+      propertiesCard(accounts)), card("Net worth over time", history), goals];
 }
 
 /* Accounts */
@@ -293,21 +314,25 @@ function accountRow(account) {
       }) }, "Delete account"));
   };
   return h("div", {},
-    h("div", { class: "row" },
-      h("span", {}, typeIcon(account.type), h("a", { href: `#/accounts/${account.id}` }, account.name), " ",
-        h("span", { class: "muted" }, account.provider), equityLine(account)),
-      h("span", {}, h("strong", {}, fmtGBP(account.current_pence)), account.is_liability ? " owed " : " ",
+    h("div", { class: "row account" },
+      h("div", { class: "with-icon" }, typeIcon(account.type),
+        h("a", { class: "account-name", href: `#/accounts/${account.id}` }, account.name),
+        h("div", { class: "muted" }, [TYPE_NAMES[account.type], account.provider].filter(Boolean).join(", ")),
+        equityLine(account)),
+      h("div", { class: "account-money" }, fmtGBP(account.current_pence)),
+      h("div", { class: "account-buttons" },
         account.has_holdings ? h("a", { href: `#/accounts/${account.id}` }, "Update prices")
-          : h("button", { type: "button", onclick: toggle("balance", balanceForm) }, "Update balance"), " ",
+          : h("button", { type: "button", onclick: toggle("balance", balanceForm) }, "Update balance"),
         h("button", { type: "button", onclick: toggle("edit", editForm) }, "Edit"))),
     extra);
 }
 
 async function accountsPage() {
   const { accounts } = await api("GET", "/api/accounts");
-  const groups = typeOptions.map(([type, name]) => {
-    const rows = accounts.filter((a) => a.type === type);
-    return rows.length ? card(name, rows.map(accountRow)) : null;
+  const inOrder = typeOptions.flatMap(([type]) => accounts.filter((a) => a.type === type));
+  const groups = [["What you own", false], ["What you owe", true]].map(([title, owed]) => {
+    const rows = inOrder.filter((a) => a.is_liability === owed);
+    return rows.length ? card(title, rows.map(accountRow)) : null;
   });
   return [h("h1", {}, "Accounts"),
     accounts.length ? groups : h("p", { class: "muted" }, "No accounts yet. Add one below."),
@@ -458,7 +483,7 @@ async function accountPage(id) {
   const assumed = PROJECTABLE.includes(account.type)
     ? await api("GET", `/api/accounts/${account.id}/assumptions`) : null;
   return [h("h1", {}, account.name),
-    card(TYPE_NAMES[account.type], accountRow(account)),
+    card(account.is_liability ? "Owed now" : "Balance now", accountRow(account)),
     HOLDING_TYPES.includes(account.type) && await holdingsCard(account),
     account.type === "property" && await propertyCard(account, accounts),
     account.is_liability && debtCards(account),
@@ -479,7 +504,7 @@ async function isaPage() {
     h("div", { class: data.over_allowance ? "ring-row over" : "ring-row" },
       graphic(ring(percent, `${used}% of the ISA allowance used`)),
       h("span", { class: "percent" }, `${used}%`)),
-    h("p", { class: "figure" }, fmtGBP(data.used_pence)),
+    bigMoney(data.used_pence),
     h("p", { class: "muted" }, `used of ${fmtGBP(data.allowance_pence)}. ${fmtGBP(data.remaining_pence)} remaining.`),
     data.over_allowance && h("p", { class: "warning" },
       `Warning: you are ${fmtGBP(data.used_pence - data.allowance_pence)} over the ISA allowance.`));
@@ -675,7 +700,7 @@ async function checkinPage() {
 
   const items = rows.map((row) => {
     const change = h("span", { class: "change" });
-    const heading = h("div", {}, typeIcon(row.type), h("strong", {}, row.name),
+    const heading = h("div", { class: "with-icon" }, typeIcon(row.type), h("strong", {}, row.name),
       h("div", { class: "muted" }, TYPE_NAMES[row.type], " · ", row.last_pence === null ? "No balance yet"
         : `${fmtGBP(row.last_pence)}${row.is_liability ? " owed" : ""} on ${fmtDate(row.last_date)}`));
     if (row.suggested_pence !== null) {
@@ -835,11 +860,12 @@ function showMenu(hash) {
     else link.removeAttribute("aria-current");
   };
   const [section, pages] = Object.entries(SECTIONS).find(([, list]) => list.some(([target]) => isHere(target))) || [null, []];
-  for (const link of document.querySelectorAll("nav:not(#subnav) a")) {
+  for (const link of document.querySelectorAll("#menu > a")) {
     mark(link, link.dataset.section ? link.dataset.section === section : isHere(link.getAttribute("href")));
   }
   const row = document.getElementById("subnav");
   row.hidden = !section;
+  if (section) document.querySelector(`#menu > a[data-section="${section}"]`).after(row);
   row.replaceChildren(...pages.map(([target, text]) => {
     const link = h("a", { href: target }, text);
     mark(link, isHere(target));
@@ -869,6 +895,9 @@ async function render() {
   view.replaceChildren(...content.flat(Infinity).filter(Boolean));
   pending.splice(0).forEach((draw) => draw());
 }
+
+Chart.defaults.font.family = '"Segoe UI", system-ui, sans-serif';
+Chart.defaults.font.size = 13;
 
 const themeButton = document.getElementById("theme");
 

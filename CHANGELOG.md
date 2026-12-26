@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+- A new look: petrol and marigold, a menu down the side, and clearer money figures, in dark and light.
+- The Dashboard shows what you own above what you owe, to one scale, so you can see your net worth as the difference.
+- Accounts are listed as what you own and what you owe.
+
 ## 1.4.0
 - Good and poor markets on Portfolio, Retirement and Scenarios.
 - Events page: money in, money out and career breaks, included in every projection.

@@ -246,7 +246,7 @@ async function investmentsCard() {
   if (!data.holdings) return null;
   const percent = data.cost_pence ? Math.round(data.gain_pence * 10000 / data.cost_pence) / 100 : null;
   return card("Investments",
-    h("p", { class: "figure" }, fmtGBP(data.value_pence)),
+    bigMoney(data.value_pence),
     h("p", {}, `Cost ${fmtGBP(data.cost_pence)} · Gain `, gainText(data.gain_pence, percent)),
     data.unpriced > 0 && h("p", { class: "muted" }, `${data.unpriced} with no price yet, not counted here.`));
 }

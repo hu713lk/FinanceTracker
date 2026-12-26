@@ -106,16 +106,16 @@ let reportChoice = { preset: "last_12_months" };
 
 function reportSummary(data) {
   const figure = (title, pence, note) => card(title,
-    h("p", { class: "figure" }, fmtGBP(pence)), note && h("p", { class: "muted" }, note));
+    bigMoney(pence), note && h("p", { class: "muted" }, note));
   const percent = data.change_percent === null ? "" : ` (${data.change_percent > 0 ? "+" : ""}${data.change_percent}%)`;
   const table = (title, headings, rows) => rows.length > 0 && card(title, h("div", { class: "scroll" },
-    h("table", {}, h("tr", {}, headings.map((t) => h("th", {}, t))),
+    h("table", {}, h("tr", {}, headings.map((t, i) => h("th", { class: i ? "money" : "" }, t))),
       rows.map((cells) => h("tr", {}, cells.map((cell, i) => h("td", { class: i ? "money" : "" }, cell)))))));
   return [
     h("p", {}, `${fmtDate(data.start)} to ${fmtDate(data.end)}`),
     data.starts_empty && h("p", { class: "warning" }, "There were no balances yet on the start date, so the " +
       "change counts from £0. Choose All time to start from your first balance."),
-    h("div", { class: "tiles" },
+    h("div", { class: "pair" },
       figure("Net worth at the end", data.net_end_pence, `Started at ${fmtGBP(data.net_start_pence)}`),
       figure("Change", data.change_pence, percent.trim()),
       figure("Debts paid down", data.debt_reduced_pence, "Negative means they grew"),
