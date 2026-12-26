@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1
+- Portfolio and Goals stop paying in at the retirement age you saved, as Retirement already did.
+
 ## 1.1.0
 - Income page: UK take-home pay for 2026/27, with pension, student loan and Scottish tax. What is left each
   month feeds the Portfolio, Goals and Retirement, with a switch on the Portfolio page.

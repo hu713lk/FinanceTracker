@@ -665,12 +665,14 @@ def _portfolio(conn, query, body):
         raise ValueError("Choose whether to show today's money")
     stop = _number(query, "stop_after", None) if query.get("stop_after") else None
     shift = _number(query, "rate_shift", 0)
+    today = datetime.date.today().isoformat()
     if not math.isfinite(shift):
         raise ValueError("Enter a number for rate_shift")
     result = portfolio.project_portfolio(
         conn, _number(query, "years", 20, int),
         settings.get(conn)["inflation"] / 100 if real == "1" else 0.0,
-        shift / 100, _extra(query.get("extra", "")), stop)
+        shift / 100, _extra(query.get("extra", "")), retirement.paying_years(conn, today, stop))
+    result["months_to_retirement"] = retirement.months_to_retirement(conn, today)
     result["assumptions"] = []
     for account in accounts.list_accounts(conn):
         saved = assumptions.get(conn, account["id"])
@@ -723,4 +725,5 @@ def _target_status(conn, query, body, id):
 @route("GET", "/api/milestones")
 def _milestones(conn, query, body):
     today = datetime.date.today().isoformat()
-    return {"milestones": targets.milestones(conn, today, _goal_inflation(conn))}
+    return {"milestones": targets.milestones(conn, today, _goal_inflation(conn)),
+            "months_to_retirement": retirement.months_to_retirement(conn, today)}

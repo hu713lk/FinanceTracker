@@ -69,13 +69,31 @@ def set_plan(conn, date_of_birth: str, retire_age: int, annual_spending_pence: i
         conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (_KEY, json.dumps(plan)))
 
 
+def _months_to_go(plan: dict, today: str) -> int:
+    wait = max(0, plan["retire_age"] * 12 - whole_months(plan["date_of_birth"], today))
+    return min(wait, 60 * 12)  # as far as the projection goes
+
+
+def months_to_retirement(conn, today: str):
+    """None without a plan. Nothing is paid in after this, in any projection."""
+    plan = get_plan(conn)
+    return _months_to_go(plan, today) if plan else None
+
+
+def paying_years(conn, today: str, chosen: float = None):
+    """Years of paying in: until retiring, or a chosen time if that is sooner. None means always."""
+    months = months_to_retirement(conn, today)
+    if months is None:
+        return chosen
+    return months / 12 if chosen is None else min(chosen, months / 12)
+
+
 def run(conn, today: str, inflation: float) -> dict:
     plan = get_plan(conn)
     if not plan:
         return {"configured": False}
     age = whole_months(plan["date_of_birth"], today)
-    wait = max(0, plan["retire_age"] * 12 - age)
-    wait = min(wait, 60 * 12)  # as far as the projection goes
+    wait = _months_to_go(plan, today)
     start = age + wait         # age in months on the day of retiring
 
     def real(pence, month):

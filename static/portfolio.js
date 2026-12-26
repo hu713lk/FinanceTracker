@@ -56,14 +56,15 @@ function milestoneList(milestones, hasAccounts) {
 }
 
 async function goalCard(netPence, hasAccounts) {
-  const [{ targets }, { milestones }, settings] = await Promise.all([
+  const [{ targets }, { milestones, months_to_retirement: retiring }, settings] = await Promise.all([
     api("GET", "/api/targets"), api("GET", "/api/milestones"), api("GET", "/api/settings")]);
   const statuses = await Promise.all(targets.map((t) => api("GET", `/api/targets/${t.id}/status`)));
   const [nameLabel, name] = field("Goal name", { required: true });
   const [amountLabel, amount] = field("Amount (£)", { required: true, placeholder: "e.g. 100k" });
   const [dateLabel, date] = field("By date", { required: true, placeholder: "DD/MM/YYYY" });
   return card("Goals",
-    h("p", { class: "muted" }, DISCLAIMER, settings.real_terms ? " Shown in today's money." : ""),
+    h("p", { class: "muted" }, DISCLAIMER, settings.real_terms ? " Shown in today's money." : "",
+      retiring !== null && " Nothing is paid in after you retire, and retirement spending is not taken off."),
     targets.map((goal, i) => goalRow(goal, statuses[i], netPence, hasAccounts)),
     h("details", { open: !targets.length }, h("summary", {}, "Set a goal"),
       form(() => api("POST", "/api/targets",
@@ -89,6 +90,7 @@ async function portfolioPage() {
     ...first.assumptions.filter(repaid).map((a) => [a.account_id, `${a.name} (overpay)`])];
   const summary = h("p", { class: "percent", "aria-live": "polite" });
   const note = h("p", { class: "warning", role: "alert" });
+  const retireNote = h("p", { class: "muted" });
   const lines = [
     { label: "So far", colour: "--series-1", data: [{ x: 0, y: 0 }] },
     { label: "Projected", colour: "--series-2", dash: true, data: [{ x: 0, y: 0 }] },
@@ -117,6 +119,20 @@ async function portfolioPage() {
       : `Projections use ${fmtGBP(a.projected_monthly_pence)} (${a.from_income ? "from your income"
         : "regular payments and employer"})`;
   });
+
+  function showRetirement(months, count) {
+    const link = (text) => h("a", { href: "#/retirement" }, text);
+    if (months === null) {
+      retireNote.replaceChildren("Money is paid in for as long as you look ahead. ",
+        link("Save a retirement age"), " to stop it then.");
+    } else if (months < count * 12) {
+      retireNote.replaceChildren(months ? `You retire in ${monthYear(addMonths(new Date(), months))}. ` : "You have retired. ",
+        months ? "Nothing is paid in after that" : "Nothing is paid in",
+        ", and retirement spending is not taken off here. See ", link("Retirement"), " for how long it lasts.");
+    } else {
+      retireNote.replaceChildren();
+    }
+  }
 
   let latest = 0;
   let timer;
@@ -147,6 +163,7 @@ async function portfolioPage() {
       drawn.options.scales.x.ticks.stepSize = Math.ceil((drawn.options.scales.x.max - drawn.options.scales.x.min) / 5);
       drawn.update();
       showPaid(cash.assumptions);
+      showRetirement(cash.months_to_retirement, count);
       summary.textContent = `In ${count} ${count === 1 ? "year" : "years"}: ${fmtGBP(cash.end_pence)} ` +
         `(${fmtGBP(today.end_pence)} in today's money)`;
       note.textContent = "";
@@ -221,7 +238,7 @@ async function portfolioPage() {
   pending.push(load);   // queued after the chart, so the chart exists
   return [title,
     card(null, h("p", { class: "muted" }, DISCLAIMER, " Debts with no monthly payment saved are held flat."),
-      summary, note, chart,
+      summary, note, retireNote, chart,
       h("div", { class: "control" }, h("span", {}, "Years"), years, yearsText),
       h("div", { class: "toolbar" },
         h("label", { class: "check" }, real, "Show in today's money"),

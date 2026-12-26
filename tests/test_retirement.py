@@ -2,7 +2,7 @@ import datetime
 import unittest
 
 from base import DbCase
-from finance import accounts, api, assumptions, csvio, portfolio, retirement
+from finance import accounts, api, assumptions, csvio, portfolio, retirement, targets
 
 TODAY = datetime.date.today().isoformat()
 
@@ -92,6 +92,50 @@ class PlanTests(DbCase):
         accounts.create_account(self.conn, "Loan", "mortgage", opening_pence=10_000_000, date=TODAY)
         result = portfolio.project_portfolio(self.conn, 0, include_types=retirement.LIQUID_TYPES)
         self.assertEqual(result["end_pence"], 12_000_000)
+
+    def test_goals_and_portfolio_stop_paying_in(self):
+        assumptions.set(self.conn, self.pot, 0.0, 10_000)
+        goal = targets.create(self.conn, "Goal", 100_000_000, "%d-01-01" % (datetime.date.today().year + 30))
+
+        def end(**query):
+            query = {"years": "30", **query}
+            return api.dispatch(self.conn, "GET", "/api/portfolio", query, {})[1]["end_pence"]
+
+        def goal_end():
+            return targets.status(self.conn, goal, TODAY)["projected_pence"]
+        self.assertIsNone(retirement.paying_years(self.conn, TODAY))
+        self.assertEqual(end(), 12_000_000 + 10_000 * 360)
+        self.assertGreater(goal_end(), 12_000_000 + 10_000 * 340)
+
+        self.plan(date_of_birth=born(40), retire_age=50)
+        months = retirement.months_to_retirement(self.conn, TODAY)
+        self.assertAlmostEqual(months, 120, delta=1)
+        expected = 12_000_000 + 10_000 * months
+        self.assertEqual((end(), goal_end()), (expected, expected))
+        self.assertEqual(retirement.run(self.conn, TODAY, 0.0)["pot_at_retirement_pence"], expected)
+        self.assertEqual(end(years="5"), 12_000_000 + 10_000 * 60)  # before then, nothing changes
+        # A sooner what-if wins; a later one cannot outlast retiring.
+        self.assertEqual(end(stop_after="2"), 12_000_000 + 10_000 * 24)
+        self.assertEqual(end(stop_after="20"), expected)
+        self.assertEqual(end(extra="%d:50" % self.pot), expected + 5_000 * months)
+        for bad in ("-1", "nan"):
+            self.assertEqual(api.dispatch(self.conn, "GET", "/api/portfolio", {"stop_after": bad}, {})[0], 400)
+        # At 200 a month 250,000 takes 54 years, so it is only reached if paying in never stops.
+        assumptions.set(self.conn, self.pot, 0.0, 20_000)
+
+        def quarter_million():
+            return next(m for m in targets.milestones(self.conn, TODAY)
+                        if m["amount_pence"] == 25_000_000)["months_to_reach"]
+        self.assertIsNone(quarter_million())
+        self.conn.execute("DELETE FROM settings WHERE key = 'retirement_plan'")
+        self.assertEqual(quarter_million(), 650)
+
+    def test_retired_already_pays_in_nothing(self):
+        assumptions.set(self.conn, self.pot, 0.0, 10_000)
+        self.plan()
+        self.assertEqual(retirement.paying_years(self.conn, TODAY), 0)
+        result = api.dispatch(self.conn, "GET", "/api/portfolio", {"years": "10"}, {})[1]
+        self.assertEqual((result["end_pence"], result["months_to_retirement"]), (12_000_000, 0))
 
     def test_blended_rate(self):
         other = accounts.create_account(self.conn, "Cash", "cash_isa", opening_pence=4_000_000, date=TODAY)

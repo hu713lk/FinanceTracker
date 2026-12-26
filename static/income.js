@@ -147,6 +147,7 @@ async function incomePage() {
       "With a pay rise, tax bands stay put until April 2031 (set in law, except in Scotland where it is assumed) " +
         "and then rise with inflation. Most student loan thresholds rise with inflation sooner.",
       "From April 2029, salary sacrifice over £2,000 a year pays National Insurance.",
+      "Pay stops at the retirement age saved on the Retirement page, if there is one.",
       "Student loans are repaid for as long as you earn enough. The app does not know when yours will be paid off.",
       "Left out: self-employment, dividends, rental income, second jobs, a partner's income and benefits.",
     ].map((text) => h("li", {}, text))))];
