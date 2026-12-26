@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+- Scenarios page: save up to four what-ifs, such as retiring earlier, spending less or saving more, and compare
+  them side by side with your plan.
+
 ## 1.2.0
 - Retirement now takes off the tax on pension withdrawals, spends other savings first, and warns if you retire
   before you can reach your pension or Lifetime ISA. Each account keeps its own growth rate.

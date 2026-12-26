@@ -6,7 +6,7 @@ import os
 import re
 import sqlite3
 
-from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, income, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, report, retirement, sample, settings, targets, version
+from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, holdings, income, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, report, retirement, sample, scenarios, settings, targets, version
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -557,6 +557,41 @@ def _set_retirement(conn, query, body):
     retirement.set_plan(
         conn, body.get("date_of_birth"), ages[0], parse_pence(body.get("spending")),
         _optional_pence(body.get("state_pension")) or 0, ages[1], ages[2])
+    return {"ok": True}
+
+
+@route("GET", "/api/scenarios")
+def _scenarios(conn, query, body):
+    return scenarios.compare(conn, datetime.date.today().isoformat())
+
+
+def _scenario(body) -> dict:
+    return {"name": body.get("name"), "retire_age": body.get("retire_age"),
+            "annual_spending_pence": _optional_pence(body.get("spending")),
+            "extra_monthly_pence": _optional_pence(body.get("extra_monthly")) or 0,
+            "account_id": _account_id(body.get("account_id")), "rate_shift": body.get("rate_shift", 0)}
+
+
+@route("POST", "/api/scenarios")
+def _create_scenario(conn, query, body):
+    return {"id": scenarios.create(conn, **_scenario(body))}
+
+
+@route("PUT", "/api/scenarios/<id>")
+def _update_scenario(conn, query, body, id):
+    scenarios.update(conn, id, **_scenario(body))
+    return {"ok": True}
+
+
+@route("DELETE", "/api/scenarios/<id>")
+def _delete_scenario(conn, query, body, id):
+    scenarios.delete(conn, id)
+    return {"ok": True}
+
+
+@route("POST", "/api/scenarios/<id>/restore")
+def _restore_scenario(conn, query, body, id):
+    scenarios.restore(conn, id)
     return {"ok": True}
 
 

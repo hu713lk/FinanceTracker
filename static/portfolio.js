@@ -250,7 +250,8 @@ async function portfolioPage() {
       h("div", { class: "control" }, h("span", {}, "Rate change (points)"), shift, shiftText),
       targets.length ? h("form", { onsubmit: (event) => event.preventDefault() },
         extraLabel, intoLabel, stopLabel) : h("p", { class: "muted" }, "Add an account to save into first."),
-      h("p", { class: "muted" }, "What-ifs are not saved.")),
+      h("p", { class: "muted" }, "What-ifs are not saved. To keep some and compare them, use ",
+        h("a", { href: "#/scenarios" }, "Scenarios"), ".")),
     card("Assumptions by account", h("div", { class: "scroll" }, h("table", {},
       h("tr", {}, h("th", {}, "Account"), h("th", {}, "Growth a year (%)"),
         h("th", {}, "Paid in a month (£)"), h("th", {})), rows)))];

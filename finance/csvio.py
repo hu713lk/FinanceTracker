@@ -96,4 +96,4 @@ def reset(conn) -> None:
             conn.execute("DELETE FROM %s" % table)
         # Personal plans are data, unlike the theme.
         conn.execute("DELETE FROM settings WHERE key IN ('retirement_plan', 'allocation_target', "
-                     "'income_plan', 'sample_mode')")
+                     "'income_plan', 'scenarios', 'sample_mode')")

@@ -101,6 +101,8 @@ who can use your computer account can read it.
 - **Pensions and regular payments:** track the annual allowance and set up monthly payments.
 - **Retirement and allocation:** see how long savings might last and what they are made of. Neither
   is financial or tax advice.
+- **Scenarios:** save up to four what-ifs, such as retiring earlier or saving more, and compare them side by side
+  with your retirement plan. They change nothing on the other pages.
 - **Notes:** attach notes and reminder dates to accounts; the Dashboard lists what is coming up.
 - **Reports:** choose a period, then **Open printable report** to print it or save it as a PDF.
 - Amounts can be typed short: `1.2k` is £1,200 and `2m` is £2,000,000.

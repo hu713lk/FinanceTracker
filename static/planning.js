@@ -150,6 +150,11 @@ function retirementForm(plan) {
         "government's state pension forecast"), ". Left empty, it counts as £0. Include any rent, mortgage or loan payments you would still have in your spending."));
 }
 
+function outlookVerdict(data, planTo) {
+  if (data.gap_from_age !== null) return "Not all your money can be reached in time";
+  return data.lasts_to_plan_age ? `Lasts past ${planTo}` : `Money lasts to age ${Math.floor(data.depleted_age)}`;
+}
+
 async function retirementPage() {
   const data = await api("GET", "/api/retirement");
   const head = [h("h1", {}, "Retirement"),
@@ -165,15 +170,13 @@ async function retirementPage() {
   const [chart] = lineChart("Pot in today's money by age", lines, (age) => `Age ${Math.round(age)}`, "nearest");
   const wait = data.months_to_retirement;
   const early = data.gap_from_age !== null;
-  const verdict = early ? "Not all your money can be reached in time"
-    : data.lasts_to_plan_age ? `Lasts past ${plan.plan_to_age}` : `Money lasts to age ${Math.floor(data.depleted_age)}`;
   return [head,
     card("The outlook",
       h("p", { class: "percent goal-percent" }, `Pot at retirement ${fmtGBP(data.pot_at_retirement_pence)} ` +
         `(${fmtGBP(data.pot_at_retirement_today_pence)} in today's money)`),
       h("p", { class: "muted" }, wait ? `Retiring in ${plural(Math.floor(wait / 12), "year")} and ` +
         `${plural(wait % 12, "month")}.` : "Retiring now."),
-      h("p", { class: data.lasts_to_plan_age ? "percent good" : "percent bad" }, verdict),
+      h("p", { class: data.lasts_to_plan_age ? "percent good" : "percent bad" }, outlookVerdict(data, plan.plan_to_age)),
       early && h("p", { class: "warning", role: "alert" }, `⚠ From age ${Math.floor(data.gap_from_age)} to about ` +
         `${Math.ceil(data.gap_to_age)}, the money you can use does not cover your spending. Pensions open at ` +
         `${data.pension_age} and Lifetime ISAs at 60.` + (data.depleted_age === null ? ""
@@ -182,7 +185,9 @@ async function retirementPage() {
         "It is already taken off."),
       chart,
       h("p", {}, `Illustrative income at 4% of the pot: ${fmtGBP(data.sustainable_income_today_pence)} ` +
-        "a year in today's money, before tax and any state pension.")),
+        "a year in today's money, before tax and any state pension."),
+      h("p", {}, h("a", { href: "#/scenarios" }, "Compare with another plan"),
+        ", such as retiring earlier or saving more.")),
     retirementForm(plan),
     card("How it is worked out", h("ul", {}, [
       "Savings outside pensions are spent first, then pensions. Another order could mean less tax.",

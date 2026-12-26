@@ -54,9 +54,9 @@ def _pension_age(plan, today: str) -> int:
     return drawdown.pension_age(born, max(today, f"{int(born[:4]) + plan['retire_age']}{born[4:]}"))
 
 
-def drawing(conn, today: str, inflation: float = None):
+def drawing(conn, today: str, inflation: float = None, plan: dict = None):
     """What projections need to know about life after retiring, or None without a plan."""
-    plan = get_plan(conn)
+    plan = plan or get_plan(conn)
     if not plan:
         return None
     if inflation is None:
@@ -81,9 +81,18 @@ def run(conn, today: str, inflation: float) -> dict:
     plan = get_plan(conn)
     if not plan:
         return {"configured": False}
-    terms = drawing(conn, today, inflation)
+    result = outlook(conn, today, inflation, plan)
+    del result["ahead"]
+    return dict(result, configured=True)
+
+
+def outlook(conn, today: str, inflation: float, plan: dict, rate_shift: float = 0.0,
+            extra_monthly: dict = None) -> dict:
+    """How this plan turns out. `series` starts at retirement, and `ahead` today."""
+    terms = drawing(conn, today, inflation, plan)
     wait = terms["start_month"]
-    start = whole_months(plan["date_of_birth"], today) + wait
+    now = whole_months(plan["date_of_birth"], today)  # age in months
+    start = now + wait
     months = max(0, plan["plan_to_age"] * 12 - start)
 
     def real(pence, month):
@@ -93,20 +102,21 @@ def run(conn, today: str, inflation: float) -> dict:
         return None if month is None else round((start + month) / 12, 1)
 
     assets = [a for a in list_accounts(conn) if a["type"] in drawdown.LIQUID_TYPES]
-    values, outcome = asset_values(conn, assets, wait + months, drawing=terms)
+    values, outcome = asset_values(conn, assets, wait + months, rate_shift, extra_monthly, drawing=terms)
     totals = [sum(balances) for balances in zip(*values.values())] or [0] * (wait + months + 1)
     pot = totals[wait]
+    ahead = [{"age": round((now + month) / 12, 4), "balance_today_pence": real(max(0, total), month)}
+             for month, total in enumerate(totals)]
     depleted, gap = outcome["depleted_month"], outcome["gap_from_month"]
     return {
-        "configured": True, "months_to_retirement": wait, "pot_at_retirement_pence": pot,
+        "months_to_retirement": wait, "pot_at_retirement_pence": pot,
         "pot_at_retirement_today_pence": real(pot, wait),
         "depleted_age": age(depleted),
         "gap_from_age": age(gap), "gap_to_age": age(outcome["gap_to_month"]),
         "tax_today_pence": outcome["tax_today_pence"], "region": terms["terms"]["region"],
         "pension_age": _pension_age(plan, today),
         "lasts_to_plan_age": gap is None and (depleted is None or depleted >= months),
-        "series": [{"age": round((start + month) / 12, 4), "balance_today_pence": real(max(0, total), wait + month)}
-                   for month, total in enumerate(totals[wait:])],
+        "series": ahead[wait:], "ahead": ahead,
         "state_pension_start_age": plan["state_pension_age"],
         "sustainable_income_today_pence": round(max(0, real(pot, wait)) * _WITHDRAWAL_RATE),
     }

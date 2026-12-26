@@ -802,6 +802,7 @@ const ROUTES = [
   [/^#\/income$/, incomePage],
   [/^#\/portfolio$/, portfolioPage],
   [/^#\/retirement$/, retirementPage],
+  [/^#\/scenarios(?:\/(\d+))?$/, scenariosPage],
   [/^#\/allocation$/, allocationPage],
   [/^#\/accounts$/, accountsPage],
   [/^#\/accounts\/(\d+)$/, accountPage],

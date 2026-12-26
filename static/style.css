@@ -126,3 +126,5 @@ form.stack { display: block; }
 .fields > .check { padding-bottom: 8px; }
 .stack > .muted { margin: var(--space-2) 0 0; }
 .stack > div:last-child { margin-top: var(--space-3); }
+
+.compare th, .compare td { vertical-align: top; min-width: 130px; padding-right: 16px; }
