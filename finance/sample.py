@@ -65,7 +65,8 @@ def _fill(conn, today: datetime.date) -> None:
         holdings.record_prices(conn, date, {fund: str(85 + i), gold: str(1700 + 25 * i)})
 
     pension.set_employer_contribution(conn, work, 250_00)
-    debt.set_terms(conn, card, 0.229, 120_00, credit_limit_pence=4_000_00)
+    debt.set_terms(conn, card, 0.229, 120_00, credit_limit_pence=4_000_00,
+                   due_day=(today + datetime.timedelta(days=5)).day, today=today.isoformat())
     debt.set_terms(conn, mortgage, 0.045, 1_050_00, term_months=276)
     accounts.link_mortgage(conn, home, mortgage)
 

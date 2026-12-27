@@ -1,8 +1,10 @@
 """What a debt costs: its saved terms and, for cards, how much of the limit is used."""
+import datetime
+
 from .validate import require
 
 LIABILITY_TYPES = {"credit_card", "loan", "mortgage"}
-_FIELDS = ("apr", "monthly_payment_pence", "credit_limit_pence", "term_months")
+_FIELDS = ("apr", "monthly_payment_pence", "credit_limit_pence", "term_months", "due_day")
 
 
 def get_terms(conn, account_id: int):
@@ -13,8 +15,11 @@ def get_terms(conn, account_id: int):
 
 
 def set_terms(conn, account_id: int, apr: float, monthly_payment_pence: int,
-              credit_limit_pence: int = None, term_months: int = None) -> None:
-    if require(conn, "accounts", account_id)["type"] not in LIABILITY_TYPES:
+              credit_limit_pence: int = None, term_months: int = None,
+              due_day: int = None, today: str = None) -> None:
+    """Saves the terms. Card payments are tracked from the day a due day is first saved."""
+    kind = require(conn, "accounts", account_id)["type"]
+    if kind not in LIABILITY_TYPES:
         raise ValueError("Only debts have payment terms")
     if not 0 <= apr <= 1:  # also False for NaN
         raise ValueError("APR must be between 0% and 100%")
@@ -24,9 +29,23 @@ def set_terms(conn, account_id: int, apr: float, monthly_payment_pence: int,
         raise ValueError("Enter a credit limit above zero, or leave it empty")
     if term_months is not None and not 1 <= term_months <= 1200:
         raise ValueError("Enter a term between 1 and 1200 months, or leave it empty")
+    if due_day is not None:
+        if kind != "credit_card":
+            raise ValueError("Only credit cards have a payment due day")
+        if type(due_day) is not int or not 1 <= due_day <= 31:
+            raise ValueError("Enter a payment due day from 1 to 31, or leave it empty")
+    due_from = None if due_day is None else today or datetime.date.today().isoformat()
     with conn:
-        conn.execute("INSERT OR REPLACE INTO debt_terms VALUES (?, ?, ?, ?, ?)",
-                     (account_id, apr, monthly_payment_pence, credit_limit_pence, term_months))
+        old = conn.execute("SELECT due_from, paid_month FROM debt_terms WHERE account_id = ? "
+                           "AND due_day IS NOT NULL", (account_id,)).fetchone()
+        paid_month = None
+        if old and due_day is not None:  # a changed day must not bring back a month already paid
+            due_from, paid_month = old
+        conn.execute("INSERT OR REPLACE INTO debt_terms (account_id, apr, monthly_payment_pence, "
+                     "credit_limit_pence, term_months, due_day, due_from, paid_month) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (account_id, apr, monthly_payment_pence, credit_limit_pence, term_months,
+                      due_day, due_from, paid_month))
 
 
 def utilisation(conn, account_id: int):

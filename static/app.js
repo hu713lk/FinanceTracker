@@ -277,7 +277,7 @@ async function dashboard() {
   hero.classList.add("hero");
   // Once balances exist, "Coming up" says when the next check-in is due.
   return [heading, saved, checkin.days_since_update === null && reminder(null, accounts),
-    hero, h("div", { class: "pair" }, await comingUpCard(accounts), await onPlanCard(), await investmentsCard(),
+    hero, h("div", { class: "pair" }, await cardPaymentCard(accounts), await comingUpCard(accounts), await onPlanCard(), await investmentsCard(),
       propertiesCard(accounts)), card("Net worth over time", history), goals];
 }
 
@@ -654,11 +654,11 @@ async function settingsPage() {
 
 /* Undo */
 
-function offerUndo(name, restorePath) {
-  const toast = h("div", { class: "toast" }, h("span", {}, `Deleted ${name}.`),
+function offerUndo(name, restorePath, message = `Deleted ${name}.`, body = undefined) {
+  const toast = h("div", { class: "toast" }, h("span", {}, message),
     h("button", { type: "button", onclick: () => {
       toast.remove();
-      act(() => api("POST", restorePath));
+      act(() => api("POST", restorePath, body));
     } }, "Undo"));
   document.getElementById("toasts").append(toast);
   setTimeout(() => toast.remove(), 8000);

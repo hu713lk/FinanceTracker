@@ -1,7 +1,7 @@
 """In-place schema upgrades, tracked with PRAGMA user_version."""
 import datetime
 
-LATEST = 4
+LATEST = 5
 VERSION = LATEST
 
 _STEPS = {
@@ -42,6 +42,10 @@ _STEPS = {
         "account_id INTEGER NULL REFERENCES accounts(id) ON DELETE CASCADE, text TEXT NOT NULL, "
         "remind_on TEXT NULL, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, "
         "deleted_at TEXT NULL)"),
+    # Card payments: the day of the month, when tracking began, and the last month paid (YYYY-MM).
+    5: ("ALTER TABLE debt_terms ADD COLUMN due_day INTEGER NULL",
+        "ALTER TABLE debt_terms ADD COLUMN due_from TEXT NULL",
+        "ALTER TABLE debt_terms ADD COLUMN paid_month TEXT NULL"),
 }
 
 

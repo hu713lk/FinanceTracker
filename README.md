@@ -99,6 +99,8 @@ who can use your computer account can read it.
   has a price, the account's balance is the total of its holdings.
 - **Debts and property:** save a card's, loan's or mortgage's APR and monthly payment to see when
   it clears (an estimate), and link a property to its mortgage to see the equity.
+- **Card payments:** save a card's payment due day with its APR, and the Dashboard counts down to it. Press **Paid** once
+  you have paid; until then it stays as overdue. Dates are not moved for weekends or bank holidays.
 - **Pensions and regular payments:** track the annual allowance and set up monthly payments.
 - **Retirement and allocation:** see how long savings might last and what they are made of. Neither
   is financial or tax advice.

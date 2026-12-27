@@ -21,7 +21,7 @@ class UpgradeTests(unittest.TestCase):
         """)
         db.init(conn)
         db.init(conn)
-        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 4)
+        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], migrate.VERSION)
         self.assertEqual([tuple(r) for r in conn.execute("SELECT account_id, date, pence, source FROM contributions")],
                          [(1, "2026-05-01", 100, "employee")])
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM holding_prices").fetchone()[0], 1)
