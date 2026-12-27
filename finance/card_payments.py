@@ -51,22 +51,25 @@ def _tracked(conn, account_id: int):
 
 
 def _set_paid(conn, account_id: int, month: str) -> None:
-    with conn:
-        conn.execute("UPDATE debt_terms SET paid_month = ? WHERE account_id = ?", (month, account_id))
+    conn.execute("UPDATE debt_terms SET paid_month = ? WHERE account_id = ?", (month, account_id))
 
 
 def mark_paid(conn, account_id: int, date: str) -> None:
     """Names the date paid, so a second click or an old tab cannot skip a month."""
     month = check_date(date)[:7]
-    row = _tracked(conn, account_id)
-    if row["paid_month"] and month <= row["paid_month"]:
-        return
-    if date != next_due(*row):
-        raise ValueError("That payment date has changed. Reload the page and try again")
-    _set_paid(conn, account_id, month)
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")  # before reading, so two requests cannot overwrite each other
+        row = _tracked(conn, account_id)
+        if row["paid_month"] and month <= row["paid_month"]:
+            return
+        if date != next_due(*row):
+            raise ValueError("That payment date has changed. Reload the page and try again")
+        _set_paid(conn, account_id, month)
 
 
 def undo_paid(conn, account_id: int, date: str) -> None:
     month = check_date(date)[:7]
-    if _tracked(conn, account_id)["paid_month"] == month:
-        _set_paid(conn, account_id, _shift(month, -1))
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if _tracked(conn, account_id)["paid_month"] == month:
+            _set_paid(conn, account_id, _shift(month, -1))

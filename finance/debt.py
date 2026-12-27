@@ -5,6 +5,7 @@ from .validate import require
 
 LIABILITY_TYPES = {"credit_card", "loan", "mortgage"}
 _FIELDS = ("apr", "monthly_payment_pence", "credit_limit_pence", "term_months", "due_day")
+KEEP = object()  # leaves the saved due day as it is
 
 
 def get_terms(conn, account_id: int):
@@ -16,7 +17,7 @@ def get_terms(conn, account_id: int):
 
 def set_terms(conn, account_id: int, apr: float, monthly_payment_pence: int,
               credit_limit_pence: int = None, term_months: int = None,
-              due_day: int = None, today: str = None) -> None:
+              due_day: int = KEEP, today: str = None) -> None:
     """Saves the terms. Card payments are tracked from the day a due day is first saved."""
     kind = require(conn, "accounts", account_id)["type"]
     if kind not in LIABILITY_TYPES:
@@ -29,18 +30,23 @@ def set_terms(conn, account_id: int, apr: float, monthly_payment_pence: int,
         raise ValueError("Enter a credit limit above zero, or leave it empty")
     if term_months is not None and not 1 <= term_months <= 1200:
         raise ValueError("Enter a term between 1 and 1200 months, or leave it empty")
-    if due_day is not None:
+    if due_day is not None and due_day is not KEEP:
         if kind != "credit_card":
             raise ValueError("Only credit cards have a payment due day")
         if type(due_day) is not int or not 1 <= due_day <= 31:
             raise ValueError("Enter a payment due day from 1 to 31, or leave it empty")
-    due_from = None if due_day is None else today or datetime.date.today().isoformat()
     with conn:
-        old = conn.execute("SELECT due_from, paid_month FROM debt_terms WHERE account_id = ? "
+        # Lock before reading, so a payment marked at the same moment is not overwritten.
+        conn.execute("BEGIN IMMEDIATE")
+        old = conn.execute("SELECT due_day, due_from, paid_month FROM debt_terms WHERE account_id = ? "
                            "AND due_day IS NOT NULL", (account_id,)).fetchone()
-        paid_month = None
-        if old and due_day is not None:  # a changed day must not bring back a month already paid
-            due_from, paid_month = old
+        if due_day is KEEP:
+            due_day = old["due_day"] if old else None
+        due_from = paid_month = None
+        if due_day is not None:
+            due_from = today or datetime.date.today().isoformat()
+            if old:  # a changed day must not bring back a month already paid
+                due_from, paid_month = old["due_from"], old["paid_month"]
         conn.execute("INSERT OR REPLACE INTO debt_terms (account_id, apr, monthly_payment_pence, "
                      "credit_limit_pence, term_months, due_day, due_from, paid_month) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

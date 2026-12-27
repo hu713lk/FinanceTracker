@@ -450,7 +450,7 @@ def _put_terms(conn, query, body, id):
     if term is not None and type(term) is not int:
         raise ValueError("Enter the term as a whole number of months")
     debt.set_terms(conn, id, apr / 100, parse_pence(body.get("monthly_payment")),
-                   _optional_pence(body.get("credit_limit")), term, body.get("due_day"))
+                   _optional_pence(body.get("credit_limit")), term, body.get("due_day", debt.KEEP))
     return {"ok": True}
 
 

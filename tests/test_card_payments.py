@@ -1,9 +1,13 @@
 import json
+import os
+import sqlite3
+import tempfile
 import unittest
+from contextlib import closing
 
 import jsrun
 from base import DbCase
-from finance import accounts, api, card_payments, debt
+from finance import accounts, api, card_payments, db, debt
 
 
 class NextDueTests(unittest.TestCase):
@@ -99,9 +103,56 @@ class UpcomingTests(CardCase):
             self.save(14, card=self.make("Loan", "loan"))
 
 
+class OverlapTests(unittest.TestCase):
+    """The server answers requests in threads, each with its own connection."""
+
+    def overlap(self, action):
+        """Runs action while another tab marks January paid just after action has read the row."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "finance.db")
+            with closing(db.open_database(path)) as conn, closing(db.connect(path)) as other:
+                card = accounts.create_account(conn, "Card", "credit_card")
+                debt.set_terms(conn, card, 0.2, 0, due_day=14, today="2026-12-01")
+                card_payments.mark_paid(conn, card, "2026-12-14")
+                other.execute("PRAGMA busy_timeout = 0")
+                outcome = []
+
+                def meanwhile(statement):
+                    # Seen as the write starts, so the row has been read by now.
+                    if not outcome and statement.startswith(("UPDATE debt_terms", "INSERT OR REPLACE INTO debt_terms")):
+                        try:
+                            with other:
+                                other.execute("UPDATE debt_terms SET paid_month = '2027-01'")
+                            outcome.append("paid")
+                        except sqlite3.OperationalError:
+                            outcome.append("made to wait")
+                conn.set_trace_callback(meanwhile)
+                action(conn, card)
+                conn.set_trace_callback(None)
+                self.assertEqual(outcome, ["made to wait"])
+
+    def test_saving_terms_cannot_overwrite_a_payment(self):
+        self.overlap(lambda conn, card: debt.set_terms(conn, card, 0.3, 0, due_day=14))
+
+    def test_undo_cannot_overwrite_a_payment(self):
+        self.overlap(lambda conn, card: card_payments.undo_paid(conn, card, "2026-12-14"))
+
+    def test_paid_cannot_overwrite_another_change(self):
+        self.overlap(lambda conn, card: card_payments.mark_paid(conn, card, "2027-01-14"))
+
+
 class RouteTests(CardCase):
     def call(self, method, path, body=None):
         return api.dispatch(self.conn, method, path, {}, body or {})
+
+    def test_terms_saved_without_a_due_day_field_keep_it(self):
+        self.save(14)
+        card_payments.mark_paid(self.conn, self.card, "2026-12-14")
+        path = "/api/accounts/%d/terms" % self.card
+        self.assertEqual(self.call("PUT", path, {"apr": 25, "monthly_payment": "90"})[0], 200)
+        self.assertEqual(self.due("2026-12-15"), [("Card", "2027-01-14", 30)])
+        self.assertEqual(self.call("PUT", path, {"apr": 25, "monthly_payment": "90", "due_day": None})[0], 200)
+        self.assertEqual(self.due("2026-12-15"), [])
 
     def test_routes(self):
         path = "/api/accounts/%d" % self.card
