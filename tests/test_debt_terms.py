@@ -83,7 +83,7 @@ class TermsAndEquityTests(DebtCase):
         self.assertEqual(debt.utilisation(self.conn, card), 0.5)
         self.assertEqual(debt.get_terms(self.conn, card), {
             "apr": 0.229, "monthly_payment_pence": 15_000,
-            "credit_limit_pence": 300_000, "term_months": None})
+            "credit_limit_pence": 300_000, "term_months": None, "due_day": None})
         self.assertEqual(self.listed(card)["utilisation"], 0.5)
 
     def test_bad_terms(self):
@@ -119,7 +119,7 @@ class TermsRouteTests(DebtCase):
         body = {"apr": 22.9, "monthly_payment": "150", "credit_limit": "3000", "term_months": None}
         self.assertEqual(self.call("PUT", path, body)[0], 200)
         terms = {"apr": 22.9, "monthly_payment_pence": 15_000, "credit_limit_pence": 300_000,
-                 "term_months": None}
+                 "term_months": None, "due_day": None}
         self.assertEqual(self.call("GET", path)[1], {"terms": terms})
         listed = {a["id"]: a for a in self.call("GET", "/api/accounts")[1]["accounts"]}
         self.assertEqual((listed[card]["terms"], listed[card]["utilisation"]), (terms, 0.5))

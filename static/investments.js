@@ -34,10 +34,14 @@ function termsFields(type, terms) {
     ? field("Credit limit (£)", { inputmode: "decimal",
         value: terms && terms.credit_limit_pence ? priceText(terms.credit_limit_pence) : "" })
     : field("Term in months (optional)", { inputmode: "numeric", value: (terms && terms.term_months) || "" });
+  const [dueLabel, due] = isCard
+    ? field("Payment due day (1 to 31, optional)", { inputmode: "numeric", value: (terms && terms.due_day) || "" })
+    : [null, null];
 
   function read() {
     const [rate, pay, last] = [apr, payment, extra].map((input) => input.value.trim());
-    if (!rate && !pay && !last) return null;
+    const day = due ? due.value.trim() : "";
+    if (!rate && !pay && !last && !day) return null;
     const percent = rate ? Number(rate.replace(/%$/, "")) : 0;
     if (!(percent >= 0 && percent <= 100)) throw new Error("Enter an APR between 0 and 100");
     if (pay && !rate) throw new Error("Enter the APR as well as the monthly payment (0 if none)");
@@ -47,10 +51,13 @@ function termsFields(type, terms) {
     if (months !== null && !(Number.isInteger(months) && months >= 1 && months <= 1200)) {
       throw new Error("Enter the term as a whole number of months, up to 1200");
     }
+    if (day && !(/^\d{1,2}$/.test(day) && Number(day) >= 1 && Number(day) <= 31)) {
+      throw new Error("Enter the payment due day as a number from 1 to 31");
+    }
     return { apr: percent, monthly_payment: pay || "0", credit_limit: isCard ? last : null,
-             term_months: months };
+             term_months: months, due_day: day ? Number(day) : null };
   }
-  return { labels: [aprLabel, paymentLabel, extraLabel], read };
+  return { labels: [aprLabel, paymentLabel, extraLabel, dueLabel], read };
 }
 
 function utilisationBar(account) {

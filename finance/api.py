@@ -6,7 +6,7 @@ import os
 import re
 import sqlite3
 
-from . import accounts, allocation, assumptions, backups, checkin, csvio, debt, defaults, events, forecasts, holdings, income, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, report, retirement, sample, scenarios, settings, spending, targets, version
+from . import accounts, allocation, assumptions, backups, card_payments, checkin, csvio, debt, defaults, events, forecasts, holdings, income, isa, migrate, notes, pension, portfolio, pots, projection, recurring, reminders, report, retirement, sample, scenarios, settings, spending, targets, version
 from .money import format_gbp, parse_pence
 from .validate import NotFound, list_deleted
 
@@ -450,7 +450,24 @@ def _put_terms(conn, query, body, id):
     if term is not None and type(term) is not int:
         raise ValueError("Enter the term as a whole number of months")
     debt.set_terms(conn, id, apr / 100, parse_pence(body.get("monthly_payment")),
-                   _optional_pence(body.get("credit_limit")), term)
+                   _optional_pence(body.get("credit_limit")), term, body.get("due_day", debt.KEEP))
+    return {"ok": True}
+
+
+@route("GET", "/api/card-payments")
+def _card_payments(conn, query, body):
+    return {"payments": card_payments.upcoming(conn, datetime.date.today().isoformat())}
+
+
+@route("POST", "/api/accounts/<id>/card-paid")
+def _card_paid(conn, query, body, id):
+    card_payments.mark_paid(conn, id, body.get("date"))
+    return {"ok": True}
+
+
+@route("POST", "/api/accounts/<id>/card-paid/undo")
+def _undo_card_paid(conn, query, body, id):
+    card_payments.undo_paid(conn, id, body.get("date"))
     return {"ok": True}
 
 

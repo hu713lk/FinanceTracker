@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.0
+- "Next card payment" on the Dashboard: save a card's payment due day to see how long you have, and mark it paid.
+
 ## 1.5.0
 - A new look: petrol and marigold, a menu down the side, and clearer money figures, in dark and light.
 - The Dashboard shows what you own above what you owe, to one scale, so you can see your net worth as the difference.
